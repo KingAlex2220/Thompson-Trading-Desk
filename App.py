@@ -628,7 +628,9 @@ def _gate_send_code_email(email, code):
             srv.login(user, pw)
             srv.send_message(msg)
         return True
-    except Exception:
+    except Exception as exc:
+        st.session_state["_smtp_last_error"] = (
+            type(exc).__name__ + ": " + str(exc))[:220]
         return False
 
 
@@ -699,7 +701,10 @@ def _gate_render_lost_code():
                        "longer works.")
         else:
             st.warning("Your new code was created, but the email "
-                       "could not be sent automatically yet. Email "
+                       "could not be sent automatically yet ("
+                       + str(st.session_state.get(
+                           "_smtp_last_error") or "no detail")
+                       + "). Email "
                        "thompsontradingdesk@gmail.com from that "
                        "address and support will send it to you.")
 
