@@ -25035,6 +25035,11 @@ def _intraday_scalp_signal(sym, spot, box_lo, box_hi, gov_up):
         st.warning(esc(f"⚡ **INTRADAY SCALP — {sym}: {_side}** · {_line}{_warn} · "
                        f"0DTE–weekly · scalp/day/swing only · NOT the weekly line signal (weekly: {_gov})"))
         with st.expander(f"⚡ Scalp chain — {sym} {_side}, 0DTE to weekly"):
+            if not st.session_state.get(f"_scalp_chain_{sym}"):
+                if st.button("Load scalp chain", key=f"_scalp_chain_btn_{sym}"):
+                    st.session_state[f"_scalp_chain_{sym}"] = True
+                    st.rerun()
+                return
             _today = datetime.now(ET).date()
             _fri = _today + timedelta(days=(4 - _today.weekday()) % 7)
             _chain = _v3_load_options(sym)
