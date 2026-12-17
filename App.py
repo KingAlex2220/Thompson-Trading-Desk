@@ -20789,14 +20789,16 @@ def _back_to_top():
     import streamlit.components.v1 as _components
     _components.html(
         "<script>(function(){try{var doc=window.parent.document;"
-        "if(doc.getElementById('tl-back-top'))return;"
+        "var old=doc.getElementById('tl-back-top');if(old)old.remove();"
         "var b=doc.createElement('button');b.id='tl-back-top';b.textContent='⬆ Top';"
         "b.style.cssText='position:fixed;right:14px;bottom:76px;z-index:99998;"
         "background:#1f2937;color:#fff;border:1px solid #374151;border-radius:999px;"
         "padding:10px 16px;font-size:14px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.5);cursor:pointer;';"
-        "b.onclick=function(){var el=doc.getElementById('tl-scroll-anchor-positions_movers');"
-        "if(el){el.scrollIntoView({block:'start',behavior:'smooth'});}"
-        "else{doc.documentElement.scrollTop=0;}};"
+        "b.onclick=function(){try{var m=doc.querySelector('[data-testid=stMain]')"
+        "||doc.querySelector('section.main')||doc.scrollingElement;"
+        "if(m&&m.scrollTo)m.scrollTo({top:0,behavior:'smooth'});"
+        "window.parent.scrollTo({top:0,behavior:'smooth'});"
+        "doc.documentElement.scrollTop=0;doc.body.scrollTop=0;}catch(e){}};"
         "doc.body.appendChild(b);}catch(e){}})();</script>",
         height=0, scrolling=False)
 
