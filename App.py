@@ -19561,7 +19561,7 @@ def _prefetch_parallel(calls):
     with ThreadPoolExecutor(max_workers=10) as ex:
         list(ex.map(_run, calls))
 
-@st.cache_data(ttl=115, show_spinner=False)
+@st.cache_data(ttl=175, show_spinner=False)
 def load_bars(sym="SPY", crypto=False):
     """15m bars for any symbol. Equities/ETFs: US session bars (9:30-16:00 ET,
     weekdays) exactly as before. Crypto trades 24/7, so its 'session' is the
@@ -19606,7 +19606,7 @@ def clean_extremes(day_bars, g_body=3.0, g_gap=2.0):
     return round(hi, 2), round(lo, 2)
 
 
-@st.cache_data(ttl=115, show_spinner=False)
+@st.cache_data(ttl=175, show_spinner=False)
 def load_overnight(sym="SPY"):
     """Extended-hours bars (evening + premarket) for the overnight board.
     range=5d (was 3d until the 2026-11-11 board build): over a holiday
@@ -21591,7 +21591,7 @@ def _sim_grade(sim):
     return out
 
 
-@st.cache_data(ttl=115, show_spinner=False)
+@st.cache_data(ttl=175, show_spinner=False)
 def load_bars_long(sym="SPY", crypto=False):
     """~20 sessions of 15m bars for the weekly map and the pattern library.
     (Cache decorator added 2026-11-06 so the live chart's .clear() is real;
@@ -24726,7 +24726,7 @@ def _v3_load_daily(sym, rng="2y"):
     return bars, meta
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=175, show_spinner=False)
 def _v3_load_last_price(sym):
     """Latest price for one symbol, refreshed at most once a minute —
     the upside auto-refresh reads this so the "What if it goes up?"
@@ -24769,7 +24769,7 @@ def _v3_load_weekly(sym):
     return bars, meta
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=175, show_spinner=False)
 def _v3_load_15m(sym):
     """15m bars for the last 5 days, regular session only (9:30-16:00
     ET, weekdays). Returns (bars, meta price)."""
@@ -24790,7 +24790,7 @@ def _v3_load_15m(sym):
     return bars, meta.get("regularMarketPrice")
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=175, show_spinner=False)
 def _v3_load_search(sym):
     """One Yahoo search call: the quote record (sector, industry,
     exchange, name) plus recent headlines. No crumb needed. News
@@ -25941,7 +25941,7 @@ def _tl_session_label(now_et, is_crypto=False):
     return "Overnight / closed"
 
 
-@st.cache_data(ttl=55, show_spinner=False)
+@st.cache_data(ttl=175, show_spinner=False)
 def _tl_load_live_price(sym, is_crypto=False):
     """Latest 1-minute price incl. extended hours (Yahoo
     includePrePost), for the freshness label only -- it never
@@ -27332,7 +27332,7 @@ def _v3_tm_expire_chain(sym):
             cache.pop(key, None)
 
 
-@st.cache_data(ttl=115, show_spinner=False)
+@st.cache_data(ttl=175, show_spinner=False)
 def _v3_tm_load_daily(sym):
     """Trade Management's own daily bars (2y) — the same Yahoo
     chart fetch as _v3_load_daily, cached for under a minute so
@@ -27358,7 +27358,7 @@ def _v3_tm_load_daily(sym):
     return bars, meta
 
 
-@st.cache_data(ttl=115, show_spinner=False)
+@st.cache_data(ttl=175, show_spinner=False)
 def _v3_tm_load_15m(sym):
     """Trade Management's own 15-minute bars — the same Yahoo
     feed and regular-session filter as _v3_load_15m, cached for
