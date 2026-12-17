@@ -80,6 +80,17 @@ def _tl_render_dark_mode_legibility():
 
 _tl_render_dark_mode_legibility()
 
+# Top-right chrome (2026-12-17, Alexander): hide GitHub/deploy/
+# share icons, keep only the three-dot menu (theme light/dark).
+st.markdown(
+    "<style>"
+    '[data-testid="stToolbarActions"],'
+    '[data-testid="stAppDeployButton"],'
+    '.stAppDeployButton{display:none !important}'
+    '[data-testid="stToolbar"]{visibility:visible}'
+    '[data-testid="stMainMenu"]{visibility:visible !important}'
+    "</style>", unsafe_allow_html=True)
+
 
 # FACE-OFF SPLASH (2026-12-12): on load, the bear and
 # bull charge in from their sides, meet in the middle to face
