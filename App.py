@@ -474,14 +474,110 @@ def _sub_render_subscribe_buttons():
         st.caption("Admin note: Stripe checkout links are not set up in "
                    "Streamlit Secrets yet, so the subscribe buttons are "
                    "switched off. See the setup README.")
-    st.caption("After you subscribe, support sends your personal access "
-               "code to the email you checked out with. Enter that "
-               "code above to unlock the full app. Questions or no code "
-               "yet? Email thompsontradingdesk@gmail.com.")
+    st.caption("After you subscribe, tap 'Just subscribed? Get your "
+               "access code' above — your code is created instantly "
+               "from your checkout email. Questions? Email "
+               "thompsontradingdesk@gmail.com.")
     portal = _sub_secret("stripe", "customer_portal_link")
     if portal:
         st.link_button("Manage billing — update card / cancel",
                        portal, use_container_width=True)
+
+
+def _stripe_customer_subscription(email):
+    """Best live subscription for a checkout email, or (None, None)."""
+    q = urllib.parse.quote(email, safe="")
+    out = _stripe_get(f"customers?email={q}&limit=10")
+    best = None
+    rank = {"active": 0, "trialing": 1, "past_due": 2}
+    for cust in out.get("data") or []:
+        subs = _stripe_get(
+            "subscriptions?status=all&limit=10&customer="
+            + urllib.parse.quote(str(cust.get("id") or ""), safe=""))
+        for sub in subs.get("data") or []:
+            status = str(sub.get("status") or "").lower()
+            if status in rank:
+                cand = (rank[status], -(sub.get("created") or 0),
+                        cust.get("id"), sub)
+                if best is None or cand[:2] < best[:2]:
+                    best = cand
+    if best is None:
+        return None, None
+    return best[2], best[3]
+
+
+def _gate_render_code_claim():
+    with st.expander("🎟️ Just subscribed? Get your access code"):
+        st.write("Enter the email you checked out with. If Stripe "
+                 "shows an active subscription or free trial for it, "
+                 "your personal code is created here instantly.")
+        email = st.text_input("Checkout email", key="claim_email",
+                              placeholder="you@example.com")
+        if not st.button("Get my code", type="primary",
+                         use_container_width=True, key="claim_btn"):
+            return
+        email = (email or "").strip().lower().replace(" ", "")
+        if not email or "@" not in email:
+            st.warning("Enter the email you subscribed with.")
+            return
+        if not _sub_configured():
+            st.warning("Member access is not switched on yet.")
+            return
+        attempts = st.session_state.get("claim_attempts") or []
+        if _gate_rate_limited(attempts, time.time()):
+            st.error("Too many tries. Wait a few minutes, then try again.")
+            return
+        try:
+            member = _member_fetch(email)
+            if member and member.get("code_hash") and str(
+                    member.get("code_status") or "").lower() == "active":
+                st.info("A code was already issued for this email. "
+                        "Use it above, or email "
+                        "thompsontradingdesk@gmail.com for a reissue.")
+                return
+            cust_id, sub = _stripe_customer_subscription(email)
+        except Exception:
+            st.session_state["claim_attempts"] = attempts + [time.time()]
+            st.error("We could not check Stripe just now. Try again "
+                     "in a moment.")
+            return
+        if not sub or str(sub.get("status") or "").lower() not in (
+                "active", "trialing"):
+            st.session_state["claim_attempts"] = attempts + [time.time()]
+            st.warning("No active subscription or free trial found "
+                       "for that email yet. Subscribe below, or check "
+                       "you used the same email at checkout.")
+            return
+        code = _gate_new_code()
+        plan = ""
+        try:
+            plan = str(sub["items"]["data"][0]["price"]["nickname"]
+                       or "")
+        except Exception:
+            plan = ""
+        row = {
+            "email": email,
+            "code_hash": _gate_code_hash(email, code),
+            "code_status": "active",
+            "code_issued_at": datetime.now(
+                ZoneInfo("UTC")).isoformat(),
+            "stripe_customer_id": cust_id,
+            "stripe_subscription_id": sub.get("id"),
+            "plan": plan or str(sub.get("status") or ""),
+            "last_status": str(sub.get("status") or ""),
+        }
+        try:
+            _member_upsert(row)
+        except Exception:
+            st.error("Your subscription checks out, but saving your "
+                     "code failed. Email thompsontradingdesk@gmail.com "
+                     "and support will issue it.")
+            return
+        st.success("You're in! Your personal access code — save it now, "
+                   "it is shown only once:")
+        st.code(code)
+        st.write("Enter it with your email under Member access above "
+                 "to unlock the full app.")
 
 
 def _gate_render_code_entry():
@@ -709,6 +805,7 @@ def _sub_render_teaser(lock_message=""):
                 "is the safe default — member access turns on once "
                 "setup is complete.")
     _gate_render_code_entry()
+    _gate_render_code_claim()
     st.divider()
     _sub_render_subscribe_buttons()
     _gate_render_admin_login()
