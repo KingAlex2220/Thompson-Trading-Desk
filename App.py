@@ -68,10 +68,12 @@ def _tl_render_dark_mode_legibility():
         '.ticker-news a{color:#1e293b !important}'
         '.ticker-black{color:#ffffff !important}'
     )
-    if _theme == "dark":
-        _css = _rules
-    else:
-        _css = "@media (prefers-color-scheme: dark){" + _rules + "}"
+    # Only when Streamlit itself reports dark. A system-dark phone
+    # with Streamlit in light mode must NOT get white letters on a
+    # white page (Alexander screenshot, 2026-12-17).
+    if _theme != "dark":
+        return
+    _css = _rules
     st.markdown("<style>" + _css + "</style>",
                 unsafe_allow_html=True)
 
