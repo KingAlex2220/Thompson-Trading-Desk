@@ -25007,6 +25007,49 @@ def _tp_meter_state(entry, mark, contracts=None):
             "away": max(next_price - mark, 0.0), "progress": progress}
 
 
+
+def _intraday_scalp_signal(sym, spot, box_lo, box_hi, gov_up):
+    """Intraday scalp read matching the bear/bull meter (Alexander
+    2026-12-17). TODAY ONLY: above PDH scalp calls, below PDL scalp
+    puts, inside the box no scalp. Explicitly separate from the
+    weekly governing line, which still sets contract direction for
+    the Process / primary signal. Flat by the close, always."""
+    try:
+        spot, box_lo, box_hi = float(spot), float(box_lo), float(box_hi)
+        if box_hi <= box_lo:
+            return
+        _gov = "CALLS" if gov_up else "PUTS"
+        if spot > box_hi:
+            _side, _lvl, _inv = "CALLS", box_hi, "15m close back below PDH"
+            _trig = f"retest of PDH {box_hi:.2f} that holds (15m close above it)"
+        elif spot < box_lo:
+            _side, _lvl, _inv = "PUTS", box_lo, "15m close back above PDL"
+            _trig = f"retest of PDL {box_lo:.2f} that holds (15m close below it)"
+        else:
+            st.info(esc(f"⚡ **INTRADAY SCALP SIGNAL — {sym} (today only): NO SCALP.** "
+                        f"Price {spot:.2f} is inside yesterday's box "
+                        f"({box_lo:.2f}–{box_hi:.2f}), matching the meter's HOLD. "
+                        f"Wait for a break: above PDH {box_hi:.2f} = scalp CALLS, "
+                        f"below PDL {box_lo:.2f} = scalp PUTS. "
+                        f"This is an intraday scalp read for today's price action only — "
+                        f"it is NOT the weekly line of least resistance signal "
+                        f"(weekly line still says {_gov} for the Process) and never overrides it."))
+            return
+        _conflict = ""
+        if _side != _gov:
+            _conflict = (f" ⚠ This scalp runs AGAINST the weekly line ({_gov}) — "
+                         f"scalp/day/swing only, keep it small, do not hold it as a Process trade.")
+        st.warning(esc(f"⚡ **INTRADAY SCALP SIGNAL — {sym} (today only): scalp {_side}.** "
+                       f"Matches the bear/bull meter ({'INTRADAY BUY above PDH' if _side == 'CALLS' else 'INTRADAY SELL below PDL'}). "
+                       f"Trigger: {_trig} — no chase if it runs without retesting. "
+                       f"Invalidation: {_inv} = scalp over, get out. "
+                       f"Contracts: 0DTE up to this week's expiry. Strictly for scalping, day trading and swing trading — scalp/day trades flat by the close; a swing only while the retest level holds, never a Process position.{_conflict} "
+                       f"This is an intraday scalp signal for today's price action only — "
+                       f"it is NOT the weekly line of least resistance signal and does not "
+                       f"change it (weekly line still says {_gov} for the Process / primary signal)."))
+    except Exception:
+        pass
+
 def _tp_render_meter(sym, example_premium=None, example_label=""):
     try:
         entry = None; mark = None; label = ""; armed = False; mark_note = ""; contracts = None
@@ -56335,6 +56378,7 @@ tick(); setInterval(tick, 1000);
                     '</div></div>', unsafe_allow_html=True)
                 _tl_render_freshness(SYM, fallback_price=_spot, is_crypto=IS_CRYPTO)
                 st.caption(esc("Momentum meter (intraday PDH/PDL box) = where price sits in yesterday's box (green slides over red as price rises) — position in range, not a probability. INTRADAY BUY above PDH, INTRADAY SELL below PDL, HOLD inside. This intraday read never overrides the governing line that sets contract direction."))
+                _intraday_scalp_signal(SYM, _spot, _box_lo, _box_hi, _pk["up"])
         except Exception:
             pass
         _tp_render_meter(SYM, example_premium=_pk.get("prem"), example_label=_pk.get("label", ""))
@@ -56561,6 +56605,7 @@ tick(); setInterval(tick, 1000);
                         '</div></div>', unsafe_allow_html=True)
                     _tl_render_freshness(SYM, fallback_price=_spot_g, is_crypto=IS_CRYPTO)
                     st.caption(esc("Momentum meter (intraday PDH/PDL box) = where price sits in yesterday's box (green slides over red as price rises) — position in range, not a probability. INTRADAY BUY above PDH, INTRADAY SELL below PDL, HOLD inside. This intraday read never overrides the governing line that sets contract direction."))
+                    _intraday_scalp_signal(SYM, _spot_g, _box_lo, _box_hi, _up_g)
             except Exception:
                 pass
             _tp_render_meter(SYM)
