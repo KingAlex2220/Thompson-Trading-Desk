@@ -581,6 +581,60 @@ def _gate_render_code_claim():
                  "to unlock the full app.")
 
 
+def _gate_render_terms():
+    with st.expander("📜 Terms, privacy & refunds"):
+        st.markdown(
+            "**What this is.** The Thompson Trading Desk is market "
+            "education and analysis software. It is not financial "
+            "advice, not a recommendation to buy or sell any "
+            "security, and no profit is promised or guaranteed. "
+            "Trading options involves substantial risk, including "
+            "losing the full amount paid for a contract. You place "
+            "every order yourself and every decision is yours.\n\n"
+            "**Data.** Market data is delayed and provided as-is "
+            "from public sources; prices can differ from your "
+            "broker. Always confirm the live quote before trading.\n\n"
+            "**Subscription & refunds.** Plans start with a 7-day "
+            "free trial (card up front). Cancel during the trial "
+            "and you are not charged. After the trial your plan "
+            "renews automatically until cancelled; cancelling stops "
+            "future charges and keeps access to the end of the paid "
+            "period. Because a free trial is provided, payments "
+            "already made are not refunded, except where required "
+            "by law or a billing error on our side — email "
+            "thompsontradingdesk@gmail.com and we will make errors "
+            "right.\n\n"
+            "**Your code.** Your access code is personal, tied to "
+            "your email, and may not be shared or resold. Shared "
+            "codes may be revoked without refund.\n\n"
+            "**Privacy.** We store your email, subscription status "
+            "and access-code record to run your membership. Card "
+            "details are handled by Stripe and never touch this "
+            "app. We do not sell your information. Email "
+            "thompsontradingdesk@gmail.com for questions or deletion.")
+
+
+def _gate_render_start_here():
+    with st.expander("👋 Start here — your first 10 minutes"):
+        st.markdown(
+            "1. **Watch the Process video** at the top of the desk.\n"
+            "2. **Set your budget** (Budget for one idea) to money "
+            "you can afford to lose.\n"
+            "3. **Read the 🪜 5 Steps card** top to bottom — which "
+            "way, what type, which contract, when to enter, when "
+            "to exit.\n"
+            "4. **No trigger = no trade.** Sitting on your hands "
+            "is a position.\n"
+            "5. **Write it down** (journal template below) — every "
+            "trade, win or lose.")
+    with st.expander("📓 Trade journal template — copy for every trade"):
+        st.code(
+            "Date: ____  Contract: ____  Entry: $____ x __ contracts\n"
+            "Line: UP / DOWN   Trigger I waited for: ____\n"
+            "2x exit: $____   3x exit: $____   Line-change exit: ____\n"
+            "Result: $____   Did I follow the 5 Steps? Y / N\n"
+            "One lesson: ____", language=None)
+
 def _gate_render_code_entry():
     st.subheader("🔐 Member access")
     st.write("Enter the email you subscribed with and your personal "
@@ -683,6 +737,19 @@ def _gate_render_admin_panel():
                                [:10]),
             })
         st.dataframe(rows, use_container_width=True, hide_index=True)
+        try:
+            import csv as _csv, io as _io
+            _buf = _io.StringIO()
+            _w = _csv.DictWriter(_buf, fieldnames=list(rows[0].keys()))
+            _w.writeheader(); _w.writerows(rows)
+            st.download_button(
+                "⬇️ Download member roster backup (CSV)",
+                _buf.getvalue().encode(),
+                file_name="thompson-desk-members-backup.csv",
+                mime="text/csv", use_container_width=True,
+                key="gate_roster_backup")
+        except Exception:
+            pass
         soon = []
         never = []
         for m in members:
@@ -807,6 +874,9 @@ def _sub_render_teaser(lock_message=""):
                 "setup is complete.")
     _gate_render_code_entry()
     _gate_render_code_claim()
+    _gate_render_terms()
+    st.caption("Market data is delayed — confirm live quotes with "
+               "your broker before trading.")
     st.divider()
     _sub_render_subscribe_buttons()
     _gate_render_admin_login()
@@ -892,6 +962,7 @@ def _sub_render_account_bar(banner=""):
             st.rerun()
         if st.checkbox("Show admin panel", key="gate_admin_show"):
             _gate_render_admin_panel()
+        _gate_render_start_here()
         return
     email = str(st.session_state.get("sub_email") or "").strip()
     if not email:
@@ -907,6 +978,7 @@ def _sub_render_account_bar(banner=""):
         st.session_state.pop("sub_email", None)
         st.session_state.pop("sub_code_hash", None)
         st.rerun()
+    _gate_render_start_here()
 
 
 ET = ZoneInfo("America/New_York")
