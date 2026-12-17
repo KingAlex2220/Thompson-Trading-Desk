@@ -546,8 +546,8 @@ def _gate_render_code_claim():
             if member and member.get("code_hash") and str(
                     member.get("code_status") or "").lower() == "active":
                 st.info("A code was already issued for this email. "
-                        "Use it above, or email "
-                        "thompsontradingdesk@gmail.com for a reissue.")
+                        "Use it above, or use Lost your code below to "
+                        "have a new one emailed to you.")
                 return
             cust_id, sub = _stripe_customer_subscription(email)
         except Exception:
@@ -592,6 +592,116 @@ def _gate_render_code_claim():
         st.code(code)
         st.write("Enter it with your email under Member access above "
                  "to unlock the full app.")
+
+
+def _gate_send_code_email(email, code):
+    """Email a reissued code to the address on file only.
+    Uses optional [thompson] smtp_* secrets (Brevo). Returns True
+    only if the mail actually sent."""
+    try:
+        cfg = st.secrets.get("thompson", {})
+        host = str(cfg.get("smtp_host") or "smtp-relay.brevo.com")
+        user = str(cfg.get("smtp_user") or "")
+        pw = str(cfg.get("smtp_pass") or "")
+        sender = str(cfg.get("smtp_from") or
+                     "thompsontradingdesk@gmail.com")
+        if not user or not pw:
+            return False
+        import smtplib
+        from email.message import EmailMessage
+        msg = EmailMessage()
+        msg["Subject"] = ("Your new Thompson Trading Desk access code")
+        msg["From"] = sender
+        msg["To"] = email
+        msg.set_content(
+            "You asked for a replacement access code.\n\n"
+            "Your new personal code is:\n\n" + code + "\n\n"
+            "Your old code no longer works. Enter this code with "
+            "your email under Member access at "
+            "https://thompsontradingdesk.streamlit.app to unlock "
+            "the app. Keep it private — it is tied to your email.\n\n"
+            "Did not ask for this? Reply to this email and we will "
+            "secure your account.\n\n"
+            "— The Thompson Trading Desk")
+        with smtplib.SMTP(host, 587, timeout=20) as srv:
+            srv.starttls()
+            srv.login(user, pw)
+            srv.send_message(msg)
+        return True
+    except Exception:
+        return False
+
+
+def _gate_render_lost_code():
+    with st.expander("🔑 Lost your code? Get a new one"):
+        st.write("Enter the email you subscribed with. If your "
+                 "subscription is active, a NEW code is emailed to "
+                 "that address only — your old code stops working. "
+                 "Check spam/junk if you do not see it.")
+        email = st.text_input("Subscription email", key="lost_email",
+                              placeholder="you@example.com")
+        if not st.button("Email me a new code", type="primary",
+                         use_container_width=True, key="lost_btn"):
+            return
+        email = (email or "").strip().lower().replace(" ", "")
+        if not email or "@" not in email:
+            st.warning("Enter the email you subscribed with.")
+            return
+        if not _sub_configured():
+            st.warning("Member access is not switched on yet.")
+            return
+        attempts = st.session_state.get("lost_attempts") or []
+        if _gate_rate_limited(attempts, time.time()):
+            st.error("Too many tries. Wait a few minutes, then try again.")
+            return
+        st.session_state["lost_attempts"] = attempts + [time.time()]
+        try:
+            member = _member_fetch(email)
+            cust_id, sub = _stripe_customer_subscription(email)
+        except Exception:
+            st.error("We could not check just now. Try again in a "
+                     "moment, or email thompsontradingdesk@gmail.com.")
+            return
+        active_sub = bool(sub) and str(
+            sub.get("status") or "").lower() in ("active", "trialing")
+        manual_ok = False
+        try:
+            until = str((member or {}).get("manual_access_until") or "")
+            manual_ok = bool(until) and until[:10] >= datetime.now(
+                ZoneInfo("America/New_York")).date().isoformat()
+        except Exception:
+            manual_ok = False
+        if not member or not (active_sub or manual_ok):
+            st.warning("No active subscription found for that email. "
+                       "Check you used the same email at checkout, or "
+                       "email thompsontradingdesk@gmail.com for help.")
+            return
+        code = _gate_new_code()
+        row = dict(member)
+        row.update({
+            "email": email,
+            "code_hash": _gate_code_hash(email, code),
+            "code_status": "active",
+            "code_issued_at": datetime.now(ZoneInfo("UTC")).isoformat(),
+        })
+        # Never write back unknown/null fields blindly.
+        row = {k: v for k, v in row.items() if v is not None}
+        try:
+            _member_upsert(row)
+        except Exception:
+            st.error("Saving your new code failed. Email "
+                     "thompsontradingdesk@gmail.com and support will "
+                     "reissue it.")
+            return
+        if _gate_send_code_email(email, code):
+            st.success("New code sent to " + email + ". Check your "
+                       "inbox and spam/junk folder. Your old code no "
+                       "longer works.")
+        else:
+            st.warning("Your new code was created, but the email "
+                       "could not be sent automatically yet. Email "
+                       "thompsontradingdesk@gmail.com from that "
+                       "address and support will send it to you.")
 
 
 def _gate_render_terms():
@@ -887,6 +997,7 @@ def _sub_render_teaser(lock_message=""):
                 "setup is complete.")
     _gate_render_code_entry()
     _gate_render_code_claim()
+    _gate_render_lost_code()
     _gate_render_terms()
     st.caption("Market data is delayed — confirm live quotes with "
                "your broker before trading.")
