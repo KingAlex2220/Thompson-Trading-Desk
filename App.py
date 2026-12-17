@@ -56017,9 +56017,9 @@ tick(); setInterval(tick, 1000);
                           f"CLOSES {'above' if _up5 else 'below'} {_entry_lvl:.2f}, "
                           f"then price comes back, touches {_entry_lvl:.2f}, and "
                           f"holds. That hold is your entry. No close, no trade.")
-            _exit_line = ("a WEEKLY candle closes back below 729.10"
+            _exit_line = ("a WEEKLY candle closes back above 729.10"
                           if IS_SPY and not _up5 else
-                          "a WEEKLY candle closes back above 729.10"
+                          "a WEEKLY candle closes back below 729.10"
                           if IS_SPY else
                           f"price closes back across the governing line {_kill5:.2f}")
             _ladder5 = ""
@@ -56037,9 +56037,15 @@ tick(); setInterval(tick, 1000);
                 f"{'Calls make money when price goes UP.' if _up5 else 'Puts make money when price goes DOWN.'} "
                 f"No {'puts' if _up5 else 'calls'} while the line points this way.\n\n"
                 f"**STEP 3 — Which exact contract?** **{_pk['label']}**"
-                + (f" at about **${_prem5:.2f}** each. Your budget is "
-                   f"${_budget5:,.0f}, so **{_n5} contract{'s' if _n5 != 1 else ''} "
-                   f"≈ ${_cost5:,.0f}**. That money is the most you can lose."
+                + (f" at about **${_prem5:.2f}** each — **1 contract ≈ "
+                   f"${_prem5*100:,.0f}**. "
+                   + (f"Your budget is ${_budget5:,.0f}, so "
+                      f"**{_n5} contract{'s' if _n5 != 1 else ''} ≈ ${_cost5:,.0f}**. "
+                      if _cost5 <= _budget5 else
+                      f"⚠️ That is over your ${_budget5:,.0f} budget — raise the "
+                      f"budget to at least ${_prem5*100:,.0f}, pick a cheaper "
+                      f"contract from the budget tiers below, or skip this one. ")
+                   + "The money you pay is the most you can lose."
                    if _prem5 else " — price is loading, check back in a minute.")
                 + f"\n\n**STEP 4 — When do I enter?** {_step4}\n\n"
                 f"**STEP 5 — When do I exit?** If {_exit_line}, the line has "
