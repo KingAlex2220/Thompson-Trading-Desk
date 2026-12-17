@@ -25871,7 +25871,7 @@ def _tl_session_label(now_et, is_crypto=False):
     return "Overnight / closed"
 
 
-@st.cache_data(ttl=30, show_spinner=False)
+@st.cache_data(ttl=55, show_spinner=False)
 def _tl_load_live_price(sym, is_crypto=False):
     """Latest 1-minute price incl. extended hours (Yahoo
     includePrePost), for the freshness label only -- it never
@@ -27262,7 +27262,7 @@ def _v3_tm_expire_chain(sym):
             cache.pop(key, None)
 
 
-@st.cache_data(ttl=55, show_spinner=False)
+@st.cache_data(ttl=115, show_spinner=False)
 def _v3_tm_load_daily(sym):
     """Trade Management's own daily bars (2y) — the same Yahoo
     chart fetch as _v3_load_daily, cached for under a minute so
@@ -27288,7 +27288,7 @@ def _v3_tm_load_daily(sym):
     return bars, meta
 
 
-@st.cache_data(ttl=55, show_spinner=False)
+@st.cache_data(ttl=115, show_spinner=False)
 def _v3_tm_load_15m(sym):
     """Trade Management's own 15-minute bars — the same Yahoo
     feed and regular-session filter as _v3_load_15m, cached for
