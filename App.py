@@ -19432,7 +19432,7 @@ def _prefetch_parallel(calls):
     with ThreadPoolExecutor(max_workers=10) as ex:
         list(ex.map(_run, calls))
 
-@st.cache_data(ttl=55, show_spinner=False)
+@st.cache_data(ttl=115, show_spinner=False)
 def load_bars(sym="SPY", crypto=False):
     """15m bars for any symbol. Equities/ETFs: US session bars (9:30-16:00 ET,
     weekdays) exactly as before. Crypto trades 24/7, so its 'session' is the
@@ -19477,7 +19477,7 @@ def clean_extremes(day_bars, g_body=3.0, g_gap=2.0):
     return round(hi, 2), round(lo, 2)
 
 
-@st.cache_data(ttl=55, show_spinner=False)
+@st.cache_data(ttl=115, show_spinner=False)
 def load_overnight(sym="SPY"):
     """Extended-hours bars (evening + premarket) for the overnight board.
     range=5d (was 3d until the 2026-11-11 board build): over a holiday
@@ -21460,7 +21460,7 @@ def _sim_grade(sim):
     return out
 
 
-@st.cache_data(ttl=55, show_spinner=False)
+@st.cache_data(ttl=115, show_spinner=False)
 def load_bars_long(sym="SPY", crypto=False):
     """~20 sessions of 15m bars for the weekly map and the pattern library.
     (Cache decorator added 2026-11-06 so the live chart's .clear() is real;
@@ -21597,7 +21597,7 @@ def _num(x):
     except Exception:
         return 0.0
 
-@st.cache_data(ttl=180, show_spinner=False)
+@st.cache_data(ttl=300, show_spinner=False)
 def load_chain(expiry_str, side, spot):
     """Nasdaq delayed chain: strikes 8-60 OTM for one expiry/side. Returns list of dicts."""
     url = f"https://api.nasdaq.com/api/quote/SPY/option-chain?assetclass=etf&date={expiry_str}&limit=9999"
@@ -21626,7 +21626,7 @@ def load_chain(expiry_str, side, spot):
 
 
 
-@st.cache_data(ttl=180, show_spinner=False)
+@st.cache_data(ttl=300, show_spinner=False)
 def load_chain_far(expiry_str, side, spot):
     """Nasdaq delayed chain for a FAR expiry (the Long Game, 2026-11-14):
     the same endpoint and row shape as load_chain, but windowed with
