@@ -27,7 +27,7 @@ def _tl_render_dark_mode_legibility():
         _theme = str(st.context.theme.type or "").lower()
     except Exception:
         _theme = ""
-    if _theme == "light":
+    if _theme != "dark":
         return
     _rules = (
         '.stApp,[data-testid="stAppViewContainer"],'
