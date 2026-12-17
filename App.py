@@ -564,8 +564,10 @@ def _gate_render_admin_panel():
         return
     try:
         members = _member_fetch_all()
-    except Exception:
-        st.error("Could not load the member roster from Supabase.")
+    except Exception as _e:
+        _code = getattr(_e, "code", "")
+        st.error("Could not load the member roster from Supabase."
+                 + (f" (HTTP {_code})" if _code else f" ({type(_e).__name__})"))
         return
     now = datetime.now(ZoneInfo("UTC"))
     if members:
