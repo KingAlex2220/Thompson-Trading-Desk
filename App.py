@@ -55994,6 +55994,59 @@ tick(); setInterval(tick, 1000);
             pass
         _pk = _lg_compute_pick(_spot)
         _plan = _pk["plan"]
+        # ---- THE 5 STEPS, child-simple (Alexander, 2026-12-17) ----
+        try:
+            _up5 = _pk["up"]; _kill5 = _pk["kill"]
+            _side5 = "CALLS" if _up5 else "PUTS"
+            _emoji5 = "🟢🐂" if _up5 else "🔴🐻"
+            _budget5 = float(st.session_state.get("budget_usd", 250) or 250)
+            _prem5 = _pk.get("prem")
+            _n5 = max(1, int(_budget5 // (_prem5 * 100))) if _prem5 else 1
+            _cost5 = (_prem5 * 100 * _n5) if _prem5 else None
+            _entry_lvl = PDH if _up5 else PDL
+            _beyond = _spot > PDH if _up5 else _spot < PDL
+            if _beyond:
+                _step4 = (f"Price already broke {'above' if _up5 else 'below'} "
+                          f"{_entry_lvl:.2f}. Do NOT chase. Wait for price to "
+                          f"come back to {_entry_lvl:.2f}, touch it, and hold "
+                          f"on the {'top' if _up5 else 'bottom'} side — a 15-minute "
+                          f"candle closing {'above' if _up5 else 'below'} "
+                          f"{_entry_lvl:.2f} after the touch is your entry trigger.")
+            else:
+                _step4 = (f"Wait. No entry yet. Your trigger: a 15-minute candle "
+                          f"CLOSES {'above' if _up5 else 'below'} {_entry_lvl:.2f}, "
+                          f"then price comes back, touches {_entry_lvl:.2f}, and "
+                          f"holds. That hold is your entry. No close, no trade.")
+            _exit_line = ("a WEEKLY candle closes back below 729.10"
+                          if IS_SPY and not _up5 else
+                          "a WEEKLY candle closes back above 729.10"
+                          if IS_SPY else
+                          f"price closes back across the governing line {_kill5:.2f}")
+            _ladder5 = ""
+            if _prem5:
+                _ladder5 = (f" Money exits: at **${_prem5*2:.2f}** (2× your entry) "
+                            f"sell half. At **${_prem5*3:.2f}** (3×) sell half of "
+                            f"what is left. Let the rest ride.")
+            st.markdown(esc(
+                "### 🪜 The 5 Steps — read top to bottom\n"
+                f"**STEP 1 — Which way?** {_emoji5} Line is "
+                f"**{'UP' if _up5 else 'DOWN'}**. {SYM} is {_spot:.2f}, "
+                f"{'above' if _up5 else 'at or below'} the line {_kill5:.2f}. "
+                f"{'Buyers' if _up5 else 'Sellers'} are in control.\n\n"
+                f"**STEP 2 — What type?** **{_side5} only.** "
+                f"{'Calls make money when price goes UP.' if _up5 else 'Puts make money when price goes DOWN.'} "
+                f"No {'puts' if _up5 else 'calls'} while the line points this way.\n\n"
+                f"**STEP 3 — Which exact contract?** **{_pk['label']}**"
+                + (f" at about **${_prem5:.2f}** each. Your budget is "
+                   f"${_budget5:,.0f}, so **{_n5} contract{'s' if _n5 != 1 else ''} "
+                   f"≈ ${_cost5:,.0f}**. That money is the most you can lose."
+                   if _prem5 else " — price is loading, check back in a minute.")
+                + f"\n\n**STEP 4 — When do I enter?** {_step4}\n\n"
+                f"**STEP 5 — When do I exit?** If {_exit_line}, the line has "
+                f"changed — get out.{_ladder5}"))
+            st.divider()
+        except Exception:
+            pass
         if _pk["prem"] is None:
             st.warning(esc(f"⭐ **Primary signal: {_pk['label']}** — the chain and the model both failed to price it right now. It retries on the next refresh."))
         else:
