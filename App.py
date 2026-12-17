@@ -476,7 +476,8 @@ def _sub_render_subscribe_buttons():
                    "switched off. See the setup README.")
     st.caption("After you subscribe, tap 'Just subscribed? Get your "
                "access code' above — your code is created instantly "
-               "from your checkout email. Questions? Email "
+               "from your checkout email. Don't see our welcome email? "
+               "Check your spam/junk folder. Questions? Email "
                "thompsontradingdesk@gmail.com.")
     portal = _sub_secret("stripe", "customer_portal_link")
     if portal:
