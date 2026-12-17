@@ -476,7 +476,8 @@ def _sub_render_subscribe_buttons():
                    "switched off. See the setup README.")
     st.caption("After you subscribe, support sends your personal access "
                "code to the email you checked out with. Enter that "
-               "code above to unlock the full app.")
+               "code above to unlock the full app. Questions or no code "
+               "yet? Email thompsontradingdesk@gmail.com.")
     portal = _sub_secret("stripe", "customer_portal_link")
     if portal:
         st.link_button("Manage billing — update card / cancel",
