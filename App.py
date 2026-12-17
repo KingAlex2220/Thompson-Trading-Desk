@@ -25008,45 +25008,67 @@ def _tp_meter_state(entry, mark, contracts=None):
 
 
 
+
 def _intraday_scalp_signal(sym, spot, box_lo, box_hi, gov_up):
-    """Intraday scalp read matching the bear/bull meter (Alexander
-    2026-12-17). TODAY ONLY: above PDH scalp calls, below PDL scalp
-    puts, inside the box no scalp. Explicitly separate from the
-    weekly governing line, which still sets contract direction for
-    the Process / primary signal. Flat by the close, always."""
+    """Condensed intraday scalp card + 0DTE-to-weekly chain
+    (Alexander 2026-12-17). Matches bear/bull meter: above PDH
+    scalp calls, below PDL scalp puts, inside no scalp. Strictly
+    scalping/day/swing; NOT the weekly line signal."""
     try:
         spot, box_lo, box_hi = float(spot), float(box_lo), float(box_hi)
         if box_hi <= box_lo:
             return
         _gov = "CALLS" if gov_up else "PUTS"
         if spot > box_hi:
-            _side, _lvl, _inv = "CALLS", box_hi, "15m close back below PDH"
-            _trig = f"retest of PDH {box_hi:.2f} that holds (15m close above it)"
+            _side, _lvl = "CALLS", box_hi
+            _line = f"Trigger: PDH {_lvl:.2f} retest holds (15m close above) · Out: 15m close below PDH"
         elif spot < box_lo:
-            _side, _lvl, _inv = "PUTS", box_lo, "15m close back above PDL"
-            _trig = f"retest of PDL {box_lo:.2f} that holds (15m close below it)"
+            _side, _lvl = "PUTS", box_lo
+            _line = f"Trigger: PDL {_lvl:.2f} retest holds (15m close below) · Out: 15m close above PDL"
         else:
-            st.info(esc(f"⚡ **INTRADAY SCALP SIGNAL — {sym} (today only): NO SCALP.** "
-                        f"Price {spot:.2f} is inside yesterday's box "
-                        f"({box_lo:.2f}–{box_hi:.2f}), matching the meter's HOLD. "
-                        f"Wait for a break: above PDH {box_hi:.2f} = scalp CALLS, "
-                        f"below PDL {box_lo:.2f} = scalp PUTS. "
-                        f"This is an intraday scalp read for today's price action only — "
-                        f"it is NOT the weekly line of least resistance signal "
-                        f"(weekly line still says {_gov} for the Process) and never overrides it."))
+            st.info(esc(f"⚡ **INTRADAY SCALP — {sym}: NO SCALP** (inside box "
+                        f"{box_lo:.2f}–{box_hi:.2f}) · Break PDH {box_hi:.2f} = CALLS · "
+                        f"Break PDL {box_lo:.2f} = PUTS · "
+                        f"Scalp/day/swing only · NOT the weekly line signal (weekly: {_gov})"))
             return
-        _conflict = ""
-        if _side != _gov:
-            _conflict = (f" ⚠ This scalp runs AGAINST the weekly line ({_gov}) — "
-                         f"scalp/day/swing only, keep it small, do not hold it as a Process trade.")
-        st.warning(esc(f"⚡ **INTRADAY SCALP SIGNAL — {sym} (today only): scalp {_side}.** "
-                       f"Matches the bear/bull meter ({'INTRADAY BUY above PDH' if _side == 'CALLS' else 'INTRADAY SELL below PDL'}). "
-                       f"Trigger: {_trig} — no chase if it runs without retesting. "
-                       f"Invalidation: {_inv} = scalp over, get out. "
-                       f"Contracts: 0DTE up to this week's expiry. Strictly for scalping, day trading and swing trading — scalp/day trades flat by the close; a swing only while the retest level holds, never a Process position.{_conflict} "
-                       f"This is an intraday scalp signal for today's price action only — "
-                       f"it is NOT the weekly line of least resistance signal and does not "
-                       f"change it (weekly line still says {_gov} for the Process / primary signal)."))
+        _warn = " · ⚠ against weekly line — small" if _side != _gov else ""
+        st.warning(esc(f"⚡ **INTRADAY SCALP — {sym}: {_side}** · {_line}{_warn} · "
+                       f"0DTE–weekly · scalp/day/swing only · NOT the weekly line signal (weekly: {_gov})"))
+        with st.expander(f"⚡ Scalp chain — {sym} {_side}, 0DTE to weekly"):
+            _today = datetime.now(ET).date()
+            _fri = _today + timedelta(days=(4 - _today.weekday()) % 7)
+            _chain = _v3_load_options(sym)
+            _exps = []
+            for _e in ((_chain or {}).get("expirationDates") or []):
+                _d = datetime.fromtimestamp(int(_e), tz=UTC).date()
+                if _today <= _d <= _fri:
+                    _exps.append((int(_e), _d))
+            if not _exps:
+                st.caption(esc("No 0DTE–weekly expiries listed right now (chain may be closed/unavailable)."))
+                return
+            for _ts, _d in _exps[:4]:
+                _c = _v3_load_options(sym, _ts)
+                _legs = (((_c or {}).get("options") or [{}])[0].get(
+                    "calls" if _side == "CALLS" else "puts") or [])
+                _rows = []
+                for _l in _legs:
+                    try:
+                        _k = float(_l.get("strike"))
+                    except Exception:
+                        continue
+                    if abs(_k - spot) <= max(10.0, spot * 0.02):
+                        _rows.append({"Strike": f"{_k:g}{'C' if _side == 'CALLS' else 'P'}",
+                                      "Bid": _l.get("bid"), "Ask": _l.get("ask"),
+                                      "Last": _l.get("lastPrice"),
+                                      "Vol": _l.get("volume"), "OI": _l.get("openInterest")})
+                _rows.sort(key=lambda r: abs(float(r["Strike"][:-1]) - spot))
+                _dte = (_d - _today).days
+                st.markdown(esc(f"**{_d.strftime('%a %b %-d')}** ({'0DTE' if _dte == 0 else str(_dte) + ' DTE'}) — nearest strikes"))
+                if _rows:
+                    st.dataframe(pd.DataFrame(_rows[:8]), hide_index=True, width="stretch")
+                else:
+                    st.caption(esc("No priced strikes near spot on this expiry right now."))
+            st.caption(esc("Delayed chain — confirm the live quote at your broker before trading."))
     except Exception:
         pass
 
