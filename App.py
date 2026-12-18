@@ -92,6 +92,624 @@ st.markdown(
     "</style>", unsafe_allow_html=True)
 
 
+
+# ================= STREAMLIT MAX (Alexander, 2026-12-17) =================
+# Additive Streamlit-native upgrades only: fragments, cache tiers,
+# lazy sections, session state, popovers/dialogs, sortable tables,
+# downloads, forms, query params, toasts/status, rule-based chat,
+# brand CSS, metric cards, optional sound, skeleton loading.
+# NO signal, gate, line, scalp or Key logic changes. Multi-page nav
+# and .streamlit/config.toml are intentionally NOT used: deploy is a
+# single App.py upload, so theme lives in CSS below instead.
+_SMAX_CACHE_HOT = 175      # price/bars: outlives the 60s refresh
+_SMAX_CACHE_WARM = 900     # chains/headlines
+_SMAX_CACHE_COLD = 3600    # calendar/reference data
+
+def _smax_esc(s):
+    return str(s).replace("\\$", "$").replace("$", "\\$")
+
+def _smax_theme_css():
+    try:
+        _dark = str(st.context.theme.type or "").lower() == "dark"
+    except Exception:
+        _dark = False
+    _border = "rgba(212,175,55,0.45)" if _dark else "rgba(146,64,14,0.35)"
+    _card = "rgba(255,255,255,0.04)" if _dark else "rgba(15,23,42,0.03)"
+    st.markdown(
+        "<style>"
+        "[data-testid='stMetric']{border:1px solid " + _border + ";border-radius:14px;"
+        "padding:10px 12px;background:" + _card + "}"
+        "[data-testid='stExpander']{border-radius:14px}"
+        ".stButton>button,.stDownloadButton>button{border-radius:999px;font-weight:700}"
+        "[data-testid='stDataFrame']{border-radius:12px;overflow:hidden}"
+        ".smax-skeleton{border-radius:14px;padding:18px;margin:8px 0;"
+        "background:linear-gradient(100deg,rgba(148,163,184,.14) 40%,rgba(212,175,55,.28) 50%,rgba(148,163,184,.14) 60%);"
+        "background-size:200% 100%;animation:smaxshimmer 1.2s infinite}"
+        "@keyframes smaxshimmer{0%{background-position:180% 0}100%{background-position:-20% 0}}"
+        "</style>", unsafe_allow_html=True)
+
+_smax_theme_css()
+
+def _smax_seed_query_params():
+    """?ticker=TSLA&budget=400&view=desk|education|positions seeds the
+    desk once per distinct link; widgets/session state win after."""
+    try:
+        _qp = st.query_params
+        _sig = tuple(sorted((k, str(_qp.get(k, ""))) for k in ("ticker", "budget", "view")))
+        if not any(v for _, v in _sig) or st.session_state.get("_smax_qp_sig") == _sig:
+            return
+        st.session_state["_smax_qp_sig"] = _sig
+        _t = str(_qp.get("ticker", "") or "").strip().upper()[:12]
+        if _t:
+            st.session_state["sym_raw"] = _t
+            st.session_state["sym_saved"] = _t
+        try:
+            _b = float(_qp.get("budget", "") or 0)
+            if 25 <= _b <= 10000:
+                st.session_state["budget_usd"] = int(_b)
+        except Exception:
+            pass
+        _v = str(_qp.get("view", "") or "").strip().lower()
+        _views = {"desk": "📈 Live Desk", "education": "📚 Education",
+                  "positions": "💼 Ticker & Positions"}
+        if _v in _views:
+            st.session_state["app_view"] = _views[_v]
+        st.session_state["_smax_qp_toast"] = True
+    except Exception:
+        pass
+
+def _smax_sync_query_params(sym, budget, view):
+    try:
+        _vmap = {"📈 Live Desk": "desk", "📚 Education": "education",
+                 "💼 Ticker & Positions": "positions"}
+        _want = {"ticker": str(sym), "budget": str(int(float(budget))),
+                 "view": _vmap.get(view, "desk")}
+        for _k, _val in _want.items():
+            if str(st.query_params.get(_k, "")) != _val:
+                st.query_params[_k] = _val
+        if st.session_state.pop("_smax_qp_toast", False):
+            st.toast("Desk opened from your link — ticker, budget and view set.", icon="🔗")
+    except Exception:
+        pass
+
+def _smax_toast_once(key, msg, icon="✅"):
+    if not st.session_state.get(key):
+        st.session_state[key] = True
+        try:
+            st.toast(msg, icon=icon)
+        except Exception:
+            pass
+
+def _smax_skeleton(label="Loading the desk — board, lines and signals…"):
+    _ph = st.empty()
+    _ph.markdown("<div class='smax-skeleton'><b>" + label + "</b><br>"
+                 "▰▰▰▰▰▰▰▰▰▰ &nbsp; board &nbsp;·&nbsp; ▰▰▰▰▰▰ &nbsp; signals</div>",
+                 unsafe_allow_html=True)
+    return _ph
+
+def _smax_sortable(df, key, caption=None):
+    """Filter + sort controls over an already-computed table.
+    No new fetch: sorting/filtering happens on rows in hand."""
+    try:
+        if df is None or len(df) == 0:
+            st.dataframe(df, hide_index=True, width="stretch")
+            return
+        _c1, _c2, _c3 = st.columns([1.4, 1.2, 0.8])
+        _q = _c1.text_input("Filter rows", key=key + "_filter",
+                            placeholder="type to filter…", label_visibility="collapsed")
+        _cols = ["(as ranked)"] + [str(c) for c in df.columns]
+        _sort = _c2.selectbox("Sort by", _cols, key=key + "_sort",
+                              label_visibility="collapsed")
+        _desc = _c3.toggle("High→low", value=True, key=key + "_desc")
+        _out = df
+        if _q:
+            _mask = _out.astype(str).apply(
+                lambda r: _q.lower() in " ".join(r.values).lower(), axis=1)
+            _out = _out[_mask]
+        if _sort != "(as ranked)" and _sort in _out.columns:
+            _num = pd.to_numeric(
+                _out[_sort].astype(str).str.replace(r"[^0-9.\-]", "", regex=True),
+                errors="coerce")
+            _out = _out.assign(_smax_sort=_num).sort_values(
+                "_smax_sort", ascending=not _desc, na_position="last").drop(columns=["_smax_sort"])
+        st.dataframe(_out, hide_index=True, width="stretch")
+        if caption:
+            st.caption(_smax_esc(caption))
+    except Exception:
+        st.dataframe(df, hide_index=True, width="stretch")
+
+@st.cache_resource(show_spinner=False)
+def _smax_journal_template():
+    return ("THE THOMPSON TRADING DESK — TRADE JOURNAL\n"
+            "Date: ____  Contract: ____  Entry: $____ x __ contracts\n"
+            "Line: UP / DOWN   Trigger I waited for: ____\n"
+            "2x exit: $____   3x exit: $____   Line-change exit: ____\n"
+            "Result: $____   Did I follow the 5 Steps? Y / N\n"
+            "One lesson: ____\n")
+
+@st.cache_resource(show_spinner=False)
+def _smax_alert_wav():
+    import io, math as _m, struct, wave
+    _buf = io.BytesIO()
+    with wave.open(_buf, "wb") as _w:
+        _w.setnchannels(1); _w.setsampwidth(2); _w.setframerate(22050)
+        _frames = b"".join(
+            struct.pack("<h", int(9000 * _m.sin(2 * _m.pi * 880 * i / 22050)
+                                  * (1 - i / 6615)))
+            for i in range(6615))
+        _w.writeframes(_frames)
+    return _buf.getvalue()
+
+def _smax_downloads(sym, suffix="tools"):
+    _c1, _c2, _c3 = st.columns(3)
+    _c1.download_button("⬇️ Journal template", _smax_journal_template(),
+                        file_name="thompson-desk-journal-template.txt",
+                        mime="text/plain", key="smax_dl_journal_" + suffix)
+    _rows = []
+    try:
+        for _p in (st.session_state.get("v3_positions") or []):
+            if isinstance(_p, dict):
+                _rows.append({k: _p.get(k, "") for k in
+                              ("sym", "ticker", "side", "strike", "expiry",
+                               "entry", "contracts")})
+    except Exception:
+        _rows = []
+    if st.session_state.get("lg_fill_on"):
+        _rows.append({"sym": sym, "ticker": sym,
+                      "side": st.session_state.get("lg_fill_side", ""),
+                      "strike": st.session_state.get("lg_fill_strike", ""),
+                      "expiry": str(st.session_state.get("lg_fill_expiry", "")),
+                      "entry": st.session_state.get("lg_fill_entry", ""),
+                      "contracts": st.session_state.get("lg_fill_contracts", "")})
+    _csv = pd.DataFrame(_rows, columns=["sym", "ticker", "side", "strike",
+                                        "expiry", "entry", "contracts"]).to_csv(index=False)
+    _c2.download_button("⬇️ My positions CSV", _csv,
+                        file_name="thompson-desk-positions.csv",
+                        mime="text/csv", key="smax_dl_positions_" + suffix)
+    _snap = pd.DataFrame([{
+        "symbol": sym,
+        "budget_usd": st.session_state.get("budget_usd", 250),
+        "view": st.session_state.get("app_view", "📈 Live Desk"),
+        "note": "Snapshot of desk settings only — signals live in the app.",
+    }]).to_csv(index=False)
+    _c3.download_button("⬇️ Desk snapshot CSV", _snap,
+                        file_name="thompson-desk-snapshot.csv",
+                        mime="text/csv", key="smax_dl_snapshot_" + suffix)
+
+def _smax_glossary_popover():
+    try:
+        _terms = [t for t, _ in GLOSSARY]
+        _defs = dict(GLOSSARY)
+    except Exception:
+        return
+    with st.popover("📖 Glossary — tap a term"):
+        _term = st.selectbox("Term", _terms, key="smax_glossary_term")
+        st.markdown(_smax_esc(f"**{_term}** — {_defs.get(_term, '')}"))
+
+@st.dialog("How to read your contract")
+def _smax_contract_dialog(sym, budget):
+    st.markdown(_smax_esc(
+        f"**{sym} contract, plain English**\n\n"
+        "- **Side:** calls gain when price rises, puts gain when it falls — "
+        "the governing line picks the side, never a guess.\n"
+        "- **Strike:** the price level the contract is tied to.\n"
+        "- **Expiry:** the day it stops existing.\n"
+        f"- **Premium × 100** = cash cost of one contract, and a buyer's max loss. "
+        f"Your budget box is set to ${float(budget):,.0f}.\n"
+        "- **2× / 3× ladder:** bank half at 2×, half the remainder at 3×, runner rides.\n"
+        "- **Exit:** if the line of least resistance changes, the thesis is over.\n\n"
+        "Education only — not financial advice. You place every order yourself."))
+
+def _smax_has(q, *words):
+    """Word-boundary intent match (so 'calls' inside 'scalp calls'
+    is handled by ORDER below, and 'put' never matches 'input')."""
+    return any(re.search(r"\b" + re.escape(w) + r"\b", q) for w in words)
+
+def _smax_menu(private):
+    _key = " · the Key" if private else ""
+    return ("Ask me about: which way / why puts or calls · can I scalp · "
+            "when to enter · exit ladder · what contract fits my budget · "
+            "the bear/bull meter · PDH/PDL · Long Game · calendar/events · "
+            f"My Fill · journal · any glossary term (try 'what is open interest'){_key}. "
+            "Tap a chip below or type your own question.")
+
+def _smax_chips(private):
+    _chips = ["Which way?", "Why puts / why calls?", "Can I scalp?",
+              "When do I enter?", "Exit ladder?", "What contract fits my budget?",
+              "Explain the meter", "Show me the Process"]
+    if private:
+        _chips.append("Explain the Key")
+    return _chips
+
+def _smax_followups(q, private):
+    _q = (q or "").lower()
+    if "scalp" in _q:
+        return ["Which way?", "Explain the meter", "When do I enter?"]
+    if _smax_has(_q, "meter", "bear", "bull"):
+        return ["Can I scalp?", "Which way?", "What is PDH / PDL?"]
+    if _smax_has(_q, "enter", "entry", "trigger"):
+        return ["What contract fits my budget?", "Exit ladder?", "Which way?"]
+    if _smax_has(_q, "exit", "ladder", "runner", "sell"):
+        return ["When do I enter?", "What is my max loss?", "Show me the Process"]
+    if _smax_has(_q, "budget", "contract", "cost", "afford", "size"):
+        return ["When do I enter?", "Exit ladder?", "What is premium?"]
+    if private and _smax_has(_q, "key", "livermore", "phase", "stage"):
+        return ["Which way?", "Show me the Process", "When do I enter?"]
+    return ["Which way?", "Can I scalp?", "Show me the Process"]
+
+def _smax_ask_answer(q, sym, spot, pdh, pdl, gov, budget, private):
+    """Free Ask the Desk: rule-based, answers only from numbers already
+    on the page. No external AI, no fetch. Order matters: scalp and
+    specific intents are checked BEFORE generic calls/puts, so
+    'can I scalp calls?' never gets the weekly-line answer."""
+    _q = re.sub(r"\s+", " ", (q or "").lower()).strip()
+    spot, pdh, pdl, gov = float(spot), float(pdh), float(pdl), float(gov)
+    _side = "CALLS only" if spot > gov else "PUTS only"
+    _dist = spot - gov
+    _menu = _smax_menu(private)
+    if not _q:
+        return _menu
+    # --- greeting / help / identity ---
+    if _smax_has(_q, "hi", "hello", "hey", "yo") and len(_q) < 24:
+        return (f"Hey — I'm Ask the Desk, the free built-in helper. {sym} is "
+                f"{spot:.2f}, governing line {gov:.2f}, so direction is {_side}. "
+                + _menu)
+    if _smax_has(_q, "help", "menu", "options", "topics") or "what can you" in _q \
+            or "what do you do" in _q:
+        return _menu
+    if "who are you" in _q or _smax_has(_q, "ai", "chatgpt", "robot", "human"):
+        return ("I'm the free rule-based Ask the Desk built into this app — "
+                "no outside AI, I answer from the numbers already on your "
+                "page and the Process. The desk decides, I explain. "
+                "Education only, never financial advice.")
+    if _smax_has(_q, "thanks", "thank", "thx"):
+        return "Anytime. Line first, trigger second, ladder always. " + _menu
+    # --- paid / premium preview ---
+    if _smax_has(_q, "premium", "paid", "upgrade", "pro") or "paid version" in _q:
+        return ("The paid AI is a PREVIEW only right now — not live, nothing "
+                "to buy. Scroll to the 🔒 Premium AI preview in this tab to "
+                "see a sample conversation. Proposed price is $39/month, "
+                "and that call is Alexander's. The free helper you're using "
+                "stays free either way.")
+    # --- scalp FIRST (before calls/puts) ---
+    if "scalp" in _q or _smax_has(_q, "day trade", "daytrade", "0dte"):
+        _where = ("above PDH — scalp CALLS territory" if spot > pdh else
+                  "below PDL — scalp PUTS territory" if spot < pdl else
+                  "inside yesterday's box — NO SCALP, wait for a break")
+        return (f"Scalp is intraday only, matching the bear/bull meter. "
+                f"{sym} at {spot:.2f} is {_where} (PDH {pdh:.2f} / PDL {pdl:.2f}). "
+                f"Trigger: retest of the level that holds. Out: 15m close back "
+                f"through it. 0DTE to weekly, scalp/day/swing only, flat by "
+                f"close for scalp/day. That can differ from the weekly line — "
+                f"weekly direction is still {_side} at the {gov:.2f} line, and "
+                f"a scalp is never a Process trade.")
+    # --- glossary lookup (explicit define/what-is/meaning, or bare term) ---
+    _gloss = globals().get("GLOSSARY") or []
+    _asks_def = any(p in _q for p in ("what is", "what's", "what does", "define",
+                                      "meaning", "explain", "mean by"))
+    for _term, _defn in _gloss:
+        _t = _term.lower()
+        _aliases = [_t] + [a.strip() for a in _t.replace("(", "/").replace(")", "").split("/")]
+        if any(a and re.search(r"\b" + re.escape(a) + r"\b", _q) for a in _aliases):
+            if _asks_def or _q.strip(" ?.!") in _aliases:
+                return f"**{_term}** — {_defn} (Full list: 📖 Glossary in Desk tools / Education tab.)"
+    # --- meter ---
+    if _smax_has(_q, "meter", "bear", "bull", "momentum"):
+        _rng = (pdh - pdl) or 1.0
+        _pct = max(0.0, min(100.0, (spot - pdl) / _rng * 100.0))
+        _lean = "CALL side" if _pct > 55 else "PUT side" if _pct < 45 else "neutral middle"
+        return (f"The bear/bull meter is intraday position-in-range, not a "
+                f"probability: yesterday's box is PDL {pdl:.2f} (bottom) to "
+                f"PDH {pdh:.2f} (top), and {sym} at {spot:.2f} sits about "
+                f"{_pct:.0f}% up that box — {_lean}. Green/bull is the call "
+                f"side, red/bear the put side. It matches the scalp signal; "
+                f"it never overrides the governing {gov:.2f} line ({_side}).")
+    # --- private Key / Livermore ---
+    if _smax_has(_q, "livermore", "phase", "stage", "pivot", "pivotal"):
+        return ("Livermore's lesson on this desk: buy proof at pivotal "
+                "points, sit while the line agrees, exit when it changes. "
+                "Never average down, never catch a falling market, no "
+                "confirmation = no trade. Context never overrides the "
+                f"governing line {gov:.2f} ({_side}).")
+    # --- distance / flip / what-if ---
+    if _smax_has(_q, "distance", "far", "close", "away") and _smax_has(_q, "line", "flip", "729"):
+        return (f"{sym} at {spot:.2f} is {abs(_dist):.2f} points "
+                f"{'above' if _dist > 0 else 'below'} the {gov:.2f} governing "
+                f"line ({abs(_dist) / gov * 100:.2f}% away). Direction stays "
+                f"{_side} until the line actually changes — distance is "
+                f"context, not a signal.")
+    if _smax_has(_q, "flip", "flips", "cross", "crosses", "reclaim", "reclaims") \
+            or "what if" in _q:
+        return (f"If the line flips, everything flips with it: direction, "
+                f"contract side, budget tiers. For a Process position the "
+                f"verdict is the weekly close back across {gov:.2f} against "
+                f"you — that arms the exit. An intraday poke through is a "
+                f"warning, not the verdict. Right now: {sym} {spot:.2f}, "
+                f"{_side}. Never fight the line while you wait.")
+    # --- why direction / which way ---
+    if _smax_has(_q, "why") and _smax_has(_q, "put", "puts", "call", "calls", "direction"):
+        return (f"Because of the line, not a guess: {sym} at {spot:.2f} is "
+                f"{'above' if spot > gov else 'at or below'} the governing "
+                f"line {gov:.2f} ({abs(_dist):.2f} pts away), so the path of "
+                f"least resistance points {'up — CALLS only' if spot > gov else 'down — PUTS only'}. "
+                f"Intraday reads (meter, scalp) never override that. Entry "
+                f"still needs a trigger — direction alone is not a trade.")
+    if "should i" not in _q and (_smax_has(_q, "line", "direction", "calls", "puts", "call", "put")
+            or "which way" in _q or "buying puts" in _q or "buying calls" in _q):
+        return (f"The governing line is {gov:.2f}. {sym} at {spot:.2f} is "
+                f"{'above' if spot > gov else 'at or below'} it, so desk "
+                f"direction is {_side}. Intraday reads never override that line.")
+    # --- should I buy/sell (personal advice guardrail) ---
+    if "should i" in _q or _smax_has(_q, "recommend", "advice"):
+        return (f"I can't tell you to buy or sell — education only, you place "
+                f"every order yourself. What the desk says: direction is "
+                f"{_side} (line {gov:.2f}, {sym} {spot:.2f}), and entry needs "
+                f"a trigger in that direction. No trigger = no trade.")
+    if _smax_has(_q, "guarantee", "guaranteed", "profit", "rich", "win"):
+        return ("No guarantees here — anyone promising profits is selling "
+                "something. This desk teaches a repeatable Process: line, "
+                "budget-fit contract, trigger, 2×/3× ladder, exit if the "
+                "line changes, journal. Losses are part of it; size so one "
+                "trade can't hurt you.")
+    # --- PDH/PDL / range ---
+    if _smax_has(_q, "pdh", "pdl", "range") or "yesterday" in _q \
+            or (_smax_has(_q, "high", "low") and _smax_has(_q, "yesterday", "previous", "prior")):
+        return (f"Yesterday's range: PDH {pdh:.2f} / PDL {pdl:.2f}. {sym} at "
+                f"{spot:.2f} is "
+                f"{'above PDH' if spot > pdh else 'below PDL' if spot < pdl else 'inside the box — patience'}"
+                f". A 15m close through a level is the event; a wick is only "
+                f"a poke. PDH/PDL drive the intraday meter and scalp; the "
+                f"governing line {gov:.2f} drives direction.")
+    # --- price / spot ---
+    if (_smax_has(_q, "price", "spot", "trading", "quote") or "where is" in _q) \
+            and not _smax_has(_q, "trial", "subscribe", "subscription", "plan", "plans", "premium"):
+        return (f"{sym} last shown on this desk: {spot:.2f} (delayed feed — "
+                f"confirm the live quote at your broker before any order). "
+                f"PDH {pdh:.2f} / PDL {pdl:.2f} · governing line {gov:.2f} · {_side}.")
+    # --- Long Game ---
+    if "long game" in _q or _smax_has(_q, "livermore") and "game" in _q:
+        return ("The Long Game is the slower swing: 28–32 days to expiry, "
+                "strike about 40 points out in the line's direction by "
+                "default (40/50/60 tiers on the desk), liquidity pick first. "
+                "Same ladder — bank half at 2×, half the remainder at 3×, "
+                "runner rides — and a weekly close back across the line "
+                "stops adds and arms the exit. Never plan to hold to expiry.")
+    # --- calendar / events / hedge ---
+    if _smax_has(_q, "calendar", "event", "events", "news", "cpi", "fomc",
+                 "fed", "earnings", "jobs", "hedge"):
+        return ("Check the economic calendar on the Live Desk for today's "
+                "prints — I won't invent event times here. Standing rule: "
+                "binary event ahead (CPI, Fed, big earnings)? Hedge first — "
+                "price the cheap other side before any new entry, and don't "
+                "let a print make your decision for you.")
+    # --- budget / contract / cost / max loss / risk ---
+    if _smax_has(_q, "risk", "lose", "loss", "worst"):
+        return (f"For a buyer, max loss on one contract is premium × 100 — "
+                f"that's the cash you paid, it can't go below zero. Your "
+                f"budget box is ${float(budget):,.0f}: size so losing all of "
+                f"it is survivable, never average down, and let the 2× bank "
+                f"return your stake when it pays.")
+    if _smax_has(_q, "budget", "contract", "contracts", "afford", "cost",
+                 "size", "sizing", "strike", "expiry", "expiration"):
+        return (f"Your budget box is ${float(budget):,.0f}. The exact contract "
+                f"that fits is named on the Live Desk: ⭐ liquidity pick "
+                f"first, then the budget tiers ($200/$400/$600/$800/$1,000) "
+                f"under it — take the #1 pick in your row, don't shop for a "
+                f"cheaper strike to squeeze size. Premium × 100 = one "
+                f"contract's cash cost and max loss. I won't invent a strike "
+                f"here; the desk chain is the source.")
+    # --- entry ---
+    if _smax_has(_q, "enter", "entry", "trigger", "triggers", "when", "timing", "wait"):
+        return (f"Enter only on a trigger, in the line's direction ({_side} "
+                f"right now): breakout + retest that holds, a scanner alert, "
+                f"or a stretch turn. No trigger = no trade — sitting on your "
+                f"hands is a position. Limit order near the bid/ask middle, "
+                f"never a market order; if price runs away, let it go.")
+    # --- exit / ladder ---
+    if _smax_has(_q, "exit", "sell", "ladder", "runner", "2x", "3x", "2×", "3×") \
+            or "take profit" in _q or "scale out" in _q:
+        return ("Scale out as it pays you: at 2× your premium bank half "
+                "(stake back), at 3× bank half of what's left, let the "
+                "runner ride for the big move. Exit the thesis if the line "
+                "of least resistance changes (weekly close back across it). "
+                "One contract? The Take Profit meter says YOUR CALL with the "
+                "whole-contract math instead of 'bank half'.")
+    # --- My Fill / position ---
+    if "my fill" in _q or _smax_has(_q, "fill", "position", "positions", "holding"):
+        return ("My Fill anchors the Take Profit meter to YOUR contract: "
+                "enter side, strike, expiry, entry premium and contracts, "
+                "then tap Save My Fill. It's browser-saved on this device "
+                "only — clearing site data wipes it. The meter then shows "
+                "your multiple and the 2×/3× action in plain words.")
+    # --- journal ---
+    if _smax_has(_q, "journal", "log", "record", "notes"):
+        return ("Write it down same day, every trade: contract, entry, why "
+                "(line + trigger), exits, result, did you follow the 5 "
+                "Steps. Start Here on the Live Desk has a journal form and "
+                "downloadable template; Desk tools has the positions CSV. "
+                "The journal is how you learn what the Process is worth.")
+    # --- ticker change ---
+    if _smax_has(_q, "ticker", "symbol", "stock", "crypto", "btc", "eth") \
+            or "change" in _q and _smax_has(_q, "ticker", "symbol"):
+        return (f"You're looking at {sym}. Change ticker in 💼 Ticker & "
+                f"Positions — any ticker rebuilds the desk with its own "
+                f"PDH/PDL midpoint as its governing line (SPY keeps "
+                f"{gov:.2f}). Bare BTC means BTC-USD. Shareable links work "
+                f"too: add ?ticker=QQQ&budget=400 to the app address.")
+    # --- education ---
+    if _smax_has(_q, "education", "learn", "learning", "teach", "tutorial", "video"):
+        return ("📚 Education tab: the Process walkthrough (tap through "
+                "Steps 1–6) plus the glossary. The Process video sits at "
+                "the top of the Live Desk — 'Watch this first'. Learn the "
+                "5 Steps before sizing up; the desk rewards patience.")
+    # --- trial / subscribe / support / code ---
+    if _smax_has(_q, "trial", "subscribe", "subscription", "price", "plan",
+                 "plans", "support", "code", "login", "access", "cancel"):
+            return ("Plans: 7-day free trial (card up front), then $19/month, "
+                "$49/3 months, $89/6, $129/9, $159/year. Cancel anytime "
+                "and keep access to the end of the paid period. Just "
+                "subscribed? 'Get your access code' on the sign-in screen. "
+                "Lost it? 'Lost your code?' emails a new one to your "
+                "subscription address only. Support: "
+                "thompsontradingdesk@gmail.com.")
+    # --- process ---
+    if _smax_has(_q, "process", "steps", "step", "system", "rules", "how"):
+        return ("The Process, one breath: find the line of least resistance "
+                "→ pick the contract that fits your budget → enter on the "
+                "trigger → scale out at 2× and 3×, runner rides → exit if "
+                "the line changes → write it down. The 🪜 5 Steps card on "
+                "the Live Desk shows today's version of each step.")
+    # --- fallback: menu, not a repeated snapshot ---
+    return (f"I don't have a rule for that one yet — I answer from the desk "
+            f"numbers, not the whole internet. Quick snapshot: {sym} "
+            f"{spot:.2f}, line {gov:.2f}, {_side}. " + _menu)
+
+def _smax_chat_add(q, sym, spot, pdh, pdl, gov, budget, private):
+    _hist = st.session_state.setdefault("_smax_chat", [])
+    _hist.append({"role": "user", "text": q})
+    _hist.append({"role": "assistant", "text": _smax_ask_answer(
+        q, sym, float(spot), float(pdh), float(pdl), float(gov),
+        float(budget), private)})
+    st.session_state["_smax_chat"] = _hist[-24:]
+    st.session_state["_smax_follow"] = _smax_followups(q, private)
+
+def _smax_premium_preview(private):
+    """PREVIEW mock only: no API, no payment link, not live."""
+    with st.expander("🔒 Premium AI assistant — PREVIEW (not live)"):
+        st.markdown(_smax_esc(
+            "**This is a preview of what the paid version would look like. "
+            "It is not live, there is nothing to buy here, and the free "
+            "Ask the Desk above keeps working either way.**\n\n"
+            "Proposed price: **$39/month** (Alexander's call, not final). "
+            "Free = instant rule-based answers from the desk numbers. "
+            "Premium = a real AI that reasons with you, like a coach who "
+            "knows your Process, your position and your journal."))
+        st.markdown("**Sample conversation (mock)**")
+        with st.chat_message("user"):
+            st.markdown(_smax_esc(
+                "I'm in puts, price is bouncing toward the line and I'm "
+                "nervous. Should I just get out?"))
+        with st.chat_message("assistant"):
+            st.markdown(_smax_esc(
+                "Devil's advocate first: the bounce is exactly what a "
+                "natural rally looks like — it doesn't change your thesis "
+                "until the weekly close reclaims the line. Your exit was "
+                "decided before entry: weekly close across the line, or "
+                "the ladder pays you at 2×/3×. Nervous isn't a signal; "
+                "the line is. If size is what's scaring you, that's a "
+                "sizing lesson for the journal, not a mid-trade decision. "
+                "Want me to draft that journal entry with you?"))
+        with st.chat_message("user"):
+            st.markdown(_smax_esc("Yes — and what would prove me wrong this week?"))
+        with st.chat_message("assistant"):
+            st.markdown(_smax_esc(
+                "Proof you're wrong: a weekly close above the governing "
+                "line. Warning only: an intraday close above PDH. Journal "
+                "draft: 'Held puts per line; bounce tested patience; exit "
+                "rule unchanged; lesson — size so a normal bounce doesn't "
+                "feel like an emergency.' Education only — the desk "
+                "decides, I explain, you place every order."))
+        _feat = (
+            "**What premium would add**\n"
+            "- Devil's-advocate coaching on YOUR plan and position\n"
+            "- Journal help: turns your notes into Process entries\n"
+            "- Deeper 'why' — meter, scalp vs weekly, events, sizing\n"
+            "- Remembers your budget and open contract in context\n"
+            "- Still education only: no advice, no profit promises, "
+            "never overrides the governing line")
+        if private:
+            _feat += "\n- Private desk: can discuss the Key stages with you"
+        st.markdown(_smax_esc(_feat))
+        st.caption("Locked preview — no payment link, no AI running. "
+                   "If Alexander launches it, it appears here as a "
+                   "premium tier; free Ask the Desk stays free.")
+
+
+def _smax_tools(sym, spot, pdh, pdl, gov, budget, private=False):
+    st.session_state["_smax_snapshot"]=(sym,float(spot),float(pdh),float(pdl),float(gov),float(budget))
+    """Desk tools drawer. Everything here reads data already loaded;
+    the only fetch is the cached bars behind the 60s metric fragment."""
+    if not st.session_state.get("smax_tools_on"):
+        if st.button("🧰 Desk tools — glossary, downloads, ask the desk", key="smax_tools_btn"):
+            st.session_state["smax_tools_on"]=True; st.rerun()
+        return
+    with st.expander("🧰 Desk tools — glossary, downloads, ask the desk", expanded=True):
+        @st.fragment(run_every=60)
+        def _smax_live_metrics():
+            try:
+                _b, _px = load_bars(sym, sym in ("BTC", "ETH", "SOL"))
+                _live = float(_px or spot)
+            except Exception:
+                _live = float(spot)
+            _m1, _m2, _m3 = st.columns(3)
+            _m1.metric(sym, f"{_live:.2f}")
+            _m2.metric("Governing line", f"{gov:.2f}",
+                       f"{_live - gov:+.2f} pts")
+            _m3.metric("Direction", "CALLS only" if _live > gov else "PUTS only")
+            _side_now = "CALLS" if _live > gov else "PUTS"
+            _prev = st.session_state.get("_smax_last_side")
+            if _prev and _prev != _side_now:
+                st.toast(f"Line flipped — desk direction is now {_side_now} only.",
+                         icon="🧭")
+                if st.session_state.get("smax_sound_on"):
+                    try:
+                        st.audio(_smax_alert_wav(), format="audio/wav", autoplay=True)
+                    except Exception:
+                        pass
+            st.session_state["_smax_last_side"] = _side_now
+        _smax_live_metrics()
+        _t1, _t2, _t3 = st.columns(3)
+        with _t1:
+            _smax_glossary_popover()
+        with _t2:
+            if st.button("🧾 Read my contract", key="smax_contract_btn"):
+                _smax_contract_dialog(sym, budget)
+        with _t3:
+            st.toggle("🔔 Alert sound", value=False, key="smax_sound_on",
+                      help="Off by default. When on, a short chime plays if the governing-line direction flips while the desk is open.")
+        _smax_downloads(sym)
+        st.markdown("**💬 Ask the desk** — free, instant, answers from the numbers already on this page. Tap a chip or type your own.")
+        _chips = _smax_chips(private)
+        for _row in range(0, len(_chips), 3):
+            _cols = st.columns(3)
+            for _ci, _chip in enumerate(_chips[_row:_row + 3]):
+                if _cols[_ci].button(_chip, key=f"smax_chip_{_row + _ci}"):
+                    _smax_chat_add(_chip, sym, spot, pdh, pdl, gov, budget, private)
+                    st.rerun()
+        for _msg in st.session_state.get("_smax_chat", []):
+            with st.chat_message(_msg["role"]):
+                st.markdown(_smax_esc(_msg["text"]))
+        _follow = st.session_state.get("_smax_follow") or []
+        if _follow and st.session_state.get("_smax_chat"):
+            st.caption("Follow up:")
+            _fcols = st.columns(len(_follow))
+            for _fi, _fq in enumerate(_follow):
+                if _fcols[_fi].button(_fq, key=f"smax_follow_{_fi}"):
+                    _smax_chat_add(_fq, sym, spot, pdh, pdl, gov, budget, private)
+                    st.rerun()
+        _q = st.chat_input("Ask: which way, scalp, meter, budget, entry, exit, a glossary term…",
+                           key="smax_chat_input")
+        if _q:
+            _smax_chat_add(_q, sym, spot, pdh, pdl, gov, budget, private)
+            st.rerun()
+        if st.session_state.get("_smax_chat"):
+            if st.button("🧹 Clear chat", key="smax_chat_clear"):
+                st.session_state["_smax_chat"] = []
+                st.session_state["_smax_follow"] = []
+                st.rerun()
+
+def _smax_lazy(label, key, render_fn):
+    """Lazy section: nothing expensive runs until the tap, and the
+    choice is remembered for the session. Expander contents run even
+    when closed in Streamlit, so the button is the real gate."""
+    if st.session_state.get(key):
+        render_fn()
+    else:
+        if st.button(label, key=key + "_btn"):
+            st.session_state[key] = True
+            st.rerun()
+
+
 # FACE-OFF SPLASH (2026-12-12): on load, the bear and
 # bull charge in from their sides, meet in the middle to face
 # off, then return to their places as the splash fades.
@@ -762,6 +1380,24 @@ def _gate_render_start_here():
             "2x exit: $____   3x exit: $____   Line-change exit: ____\n"
             "Result: $____   Did I follow the 5 Steps? Y / N\n"
             "One lesson: ____", language=None)
+        with st.form("smax_journal_form"):
+            _jf_contract = st.text_input("Contract", key="smax_jf_contract")
+            _jf_c1, _jf_c2 = st.columns(2)
+            _jf_entry = _jf_c1.number_input("Entry premium ($)", min_value=0.0, step=0.01, key="smax_jf_entry")
+            _jf_n = _jf_c2.number_input("Contracts", min_value=0, step=1, key="smax_jf_n")
+            _jf_trigger = st.text_input("Trigger I waited for", key="smax_jf_trigger")
+            _jf_lesson = st.text_input("One lesson", key="smax_jf_lesson")
+            if st.form_submit_button("Save journal entry"):
+                st.session_state["_smax_journal_entry"] = (
+                    f"Contract: {_jf_contract}\nEntry: ${_jf_entry:.2f} x {_jf_n} contracts\n"
+                    f"Trigger I waited for: {_jf_trigger}\nOne lesson: {_jf_lesson}\n")
+                st.toast("Journal entry ready to download below.", icon="📓")
+        if st.session_state.get("_smax_journal_entry"):
+            st.download_button("⬇️ Download my journal entry",
+                               st.session_state["_smax_journal_entry"],
+                               file_name="thompson-desk-journal-entry.txt",
+                               mime="text/plain", key="smax_dl_journal_entry")
+        _smax_downloads(st.session_state.get("sym_saved", "SPY"), suffix="start")
 
 def _gate_render_code_entry():
     st.subheader("🔐 Member access")
@@ -19510,7 +20146,7 @@ def esc(s):
     return str(s).replace("\\$", "$").replace("$", "\\$")
 
 def money(x):
-    return f"${x:,.2f}"
+    return "n/a" if x is None else f"${float(x):,.2f}"
 
 # ---------------- data layer ----------------
 def _fetch(url, timeout=8, headers=None):
@@ -25070,12 +25706,40 @@ def _intraday_scalp_signal(sym, spot, box_lo, box_hi, gov_up):
                 _dte = (_d - _today).days
                 st.markdown(esc(f"**{_d.strftime('%a %b %-d')}** ({'0DTE' if _dte == 0 else str(_dte) + ' DTE'}) — nearest strikes"))
                 if _rows:
-                    st.dataframe(pd.DataFrame(_rows[:8]), hide_index=True, width="stretch")
+                    _smax_sortable(pd.DataFrame(_rows[:8]), f"smax_scalp_chain_{sym}_{_ts}", "Delayed chain — confirm the live quote at your broker.")
                 else:
                     st.caption(esc("No priced strikes near spot on this expiry right now."))
             st.caption(esc("Delayed chain — confirm the live quote at your broker before trading."))
     except Exception:
         pass
+
+
+def _render_my_fill_form(spot, up_default=False):
+    """My Fill on Live Desk (Alexander 2026-12-18): visible Beginner+Full,
+    near Take Profit meter. Same keys/browser-save as Long Game original."""
+    try:
+        _def_exp = _lg_pick_expiry(eval_date)
+    except Exception:
+        from datetime import date as _d, timedelta as _td
+        _def_exp = _d.today() + _td(days=30)
+    with st.expander("✍️ My Fill — track the contract I actually bought", expanded=False):
+      with st.form("lg_fill_form"):
+        st.checkbox("Track my fill", value=False, key="lg_fill_on",
+                    help="Anchor the Take Profit meter (and Long Game in Full Desk) to the contract you actually bought.")
+        _c = st.columns([1.1, 1, 1.2, 1, 1])
+        _c[0].radio("Side", ["Puts", "Calls"], horizontal=True,
+                    index=(1 if up_default else 0), key="lg_fill_side",
+                    help="The position you hold.")
+        _c[1].number_input("Strike", min_value=0, max_value=max(2000, int((spot or 0) * 3)), step=1,
+                           value=int(round(spot or 0)), key="lg_fill_strike")
+        _c[2].date_input("Expiry", value=_def_exp, key="lg_fill_expiry")
+        _c[3].number_input("My entry premium ($)", min_value=0.0, step=0.01,
+                           format="%.2f", value=0.0, key="lg_fill_entry")
+        _c[4].number_input("Contracts", min_value=0, max_value=500, step=1,
+                           value=1, key="lg_fill_contracts")
+        if st.form_submit_button("Save My Fill"):
+            st.toast("My Fill saved — the meter re-anchors to your contract.", icon="✍️")
+        st.caption(esc("Remembered in this browser only (localStorage) — it loads back next time you open the app here; nothing is stored server-side. The app cannot see your broker fills; this is the trade you tell it."))
 
 def _tp_render_meter(sym, example_premium=None, example_label=""):
     try:
@@ -30493,6 +31157,81 @@ def _system_block():
 # Dec 12 Education trim; held 6 embedded phase videos (~1.36MB).
 # Restore from App.py.bak-before-speedrebuild if ever needed.
 
+def _process_walkthrough():
+    """🧭 THE PROCESS — interactive walkthrough (Alexander, 2026-12-12):
+    the approved 6-step trading process, tap-through, one step at a
+    time, each pointing at the part of the desk it uses. One-breath
+    summary on top. No line figure in the teaching copy — the board
+    carries the number."""
+    st.subheader("🧭 The Process — how to take a trade")
+    st.markdown(esc("**One breath:** Find the line of least resistance → pick the contract that fits your budget → enter on the trigger → scale out at 2× and 3×, let the runner ride → exit if the line of least resistance changes → write it down."))
+    _steps = [
+        ("Step 1 — Find the line of least resistance",
+         "Open the app. The first thing you look at is the line of least resistance — the app shows it on the board.\n\n"
+         "- Price **above** the line → the path of least resistance is **up** → you only buy **calls**.\n"
+         "- Price **below** the line → the path of least resistance is **down** → you only buy **puts**.\n\n"
+         "That's the whole decision. You never fight the line, and you never guess direction. The line tells you which side you're on before you look at a single contract.",
+         "👀 Where to look: 📈 Live Desk → the board at the top."),
+        ("Step 2 — Pick the option that best fits your budget",
+         "The app shows you the **⭐ liquidity pick** — the contract on your side of the line that the most traders are actually holding, about a month out. Under it are the **budget tiers**: $200, $400, $600, $800, $1,000.\n\n"
+         "1. Decide your budget first — what this one trade is allowed to cost, total.\n"
+         "2. Find your budget row.\n"
+         "3. Take the **#1 pick in that row**. It tells you the contract, the price, and how many contracts fit your budget.\n\n"
+         "Don't shop around for a cheaper contract to squeeze in more size. The pick is the pick because it's liquid — you can get in and, more importantly, get out.",
+         "👀 Where to look: 📈 Live Desk → ⭐ liquidity pick, then 💵 budget tiers under it."),
+        ("Step 3 — Enter the position",
+         "Wait for your moment, then enter:\n\n"
+         "- The clean entry is a **breakout and retest**: price breaks yesterday's high (calls) or low (puts), comes back to test that level, and holds. You enter on the hold.\n"
+         "- If an app alert fires on your side of the line, that's also your entry signal.\n\n"
+         "**Types of triggers:** breakout + retest · scanner alert · stretch turn.\n\n"
+         "- No trigger, no trade. Some days you open the app, see the pick, and do nothing. That's not a missed day — that's the process working.\n\n"
+         "Place a **limit order** near the middle of the bid/ask spread. Never a market order. If price runs away from you, let it go.\n\n"
+         "**Trigger example:** Say SPY is trading below the line — puts only. Yesterday's low is 701.79. Price pushes down through 701.79, then bounces back up to test it from underneath and **fails to get back above it** — sellers defend the level. That failed retest is your trigger. You enter the app's put pick for your budget with a limit order. If instead price reclaims 701.79 and holds above it, the breakout failed — no entry, you wait for the next setup.",
+         "👀 Where to look: 📈 Live Desk → PDH/PDL on the board; alerts come to chat."),
+        ("Step 4 — Scale out as it pays you",
+         "The moment you're filled, your exits are already decided:\n\n"
+         "- **At 2× your premium, sell half.** Paid $4.30? Half comes off at $8.60. Your original money is back in your pocket — everything after this is profit.\n"
+         "- **At 3× your premium, sell half of what's left.** Paid $4.30? Next sale at $12.90.\n"
+         "- **Let the last piece ride.** That's your runner — it stays on for the big move, because big moves are where the real money is.\n\n"
+         "You're not trying to predict the top. You're getting paid in stages and letting the market prove how far it wants to go.",
+         "👀 Where to look: your broker app — set price alerts at your 2× and 3× marks."),
+        ("Step 5 — Exit if the line of least resistance changes",
+         "Every trade has a point where you're simply wrong. Decide it before you enter, and honor it:\n\n"
+         "- **Price closes the week back across the line against you** → the line of least resistance has changed, your thesis is dead, you exit. No hoping, no averaging down.\n"
+         "- **The breakout level fails** — price closes back through yesterday's high/low it broke — the move didn't hold, you exit.\n"
+         "- **The final week arrives** and you're not deep in the money → you close it. Never ride a contract into expiry hoping.\n\n"
+         "Losing a trade by the rules is fine. Losing extra money because you wouldn't follow the exit is not.",
+         "👀 Where to look: 📈 Live Desk → the board; the weekly close is the verdict."),
+        ("Step 6 — Write it down",
+         "Same day, every trade: what you bought, what you paid, why (the line, the pick, the trigger), where you sold, and whether you followed the steps. Wins and losses both. The journal is how you find out what the process is actually worth.",
+         "👀 Where to look: your journal — same day, every trade."),
+    ]
+    _i = st.session_state.get("process_step", 0)
+    _i = max(0, min(_i, len(_steps) - 1))
+    st.progress((_i + 1) / len(_steps), text=f"Step {_i + 1} of {len(_steps)}")
+    _title, _body, _where = _steps[_i]
+    st.markdown(esc(f"### {_title}"))
+    st.markdown(esc(_body))
+    st.info(esc(_where))
+    _c1, _c2, _c3 = st.columns(3)
+    with _c1:
+        if st.button("⬅ Back", disabled=(_i == 0), key="process_back"):
+            st.session_state["process_step"] = _i - 1
+            st.rerun()
+    with _c2:
+        if st.button("↺ Start over", key="process_restart"):
+            st.session_state["process_step"] = 0
+            st.rerun()
+    with _c3:
+        if _i < len(_steps) - 1:
+            if st.button("Next step ➡", key="process_next"):
+                st.session_state["process_step"] = _i + 1
+                st.rerun()
+        else:
+            st.markdown(esc("**That's the process.** Same steps, every trade."))
+    st.divider()
+
+
 def _education():
     """📚 EDUCATION VIEW (2026-11-12): every piece of
     teaching content on its own tab — the How to Trade card, the
@@ -30507,6 +31246,7 @@ def _education():
     # System playbook and Education Center removed from display;
     # their functions stay in the file, uncalled, as the restore path.
     _process_walkthrough()
+    _smax_glossary_popover()
     with st.expander("📖 Plain-English glossary — every term, no jargon"):
         for term, definition in GLOSSARY:
             st.markdown(esc(f"**{term}** — {definition}"))
@@ -30540,6 +31280,7 @@ else:
 # weekly map, scanner and pattern library rebuild around it in STUDY MODE
 # (levels/triggers/targets live; contract calibration waits for that
 # symbol's own pattern study). Crypto sessions are UTC days (24/7 market).
+_smax_seed_query_params()
 if "sym_raw" not in st.session_state and st.session_state.get("sym_saved"):
     st.session_state["sym_raw"] = st.session_state["sym_saved"]
 st.session_state.setdefault("sym_raw", "SPY")
@@ -30576,9 +31317,41 @@ _lg_fill_sync_to_browser()
 # ---- view switch (2026-11-07): the Trade Simulator gets
 # its own tab, so its board, banner, chart and buttons sit together
 # as one screen apart from the live desk's long scrolling page.
-_VIEW = st.segmented_control("View", ["📈 Live Desk", "📚 Education", "💼 Ticker & Positions"],
+_VIEW = st.segmented_control("View", ["📈 Live Desk", "🤖 Ask the Desk", "📚 Education", "💼 Ticker & Positions"],
                              default="📈 Live Desk", key="app_view",
                              label_visibility="collapsed")
+# query params seed only; auto-sync removed (rerun cost)
+
+# Beginner / Full Desk (Alexander, 2026-12-18): same desk, same signals.
+# Beginner shows the core path only; hidden sections do not render/fetch.
+_DESK_MODE = st.segmented_control(
+    "Desk mode", ["🌱 Beginner", "🔥 Full Desk"], default="🌱 Beginner",
+    key="desk_mode", label_visibility="collapsed")
+_BEGINNER = (_DESK_MODE or "🌱 Beginner").startswith("🌱")
+st.session_state["_desk_beginner"] = _BEGINNER
+if _BEGINNER:
+    st.caption("🌱 Beginner desk — Process, board, 5 Steps, pick, meter and "
+               "Take Profit. Switch to 🔥 Full Desk anytime for scalp, "
+               "Long Game, chart and every advanced read.")
+
+if _VIEW == "🤖 Ask the Desk":
+    st.subheader("🤖 Ask the Desk")
+    st.caption("Answers from the desk numbers. Education only — the line decides, this explains.")
+    _snap = st.session_state.get("_smax_snapshot")
+    if not _snap:
+        try:
+            _b,_px = load_bars(SYM, IS_CRYPTO); _spot=float(_px or 0)
+        except Exception:
+            _spot=0.0
+        _gov = LG_DOWN_KILL if IS_SPY else _spot
+        _snap=(SYM,_spot,_spot,_spot,_gov,float(st.session_state.get("budget_usd",250)))
+    _sym,_spot,_pdh,_pdl,_gov,_bud=_snap
+    if _spot:
+        st.caption(f"{_sym} {_spot:.2f} · PDH {_pdh:.2f} / PDL {_pdl:.2f} · governing line {_gov:.2f}")
+    st.session_state["smax_tools_on"]=True
+    _smax_tools(_sym,_spot,_pdh,_pdl,_gov,_bud,private=False)
+    _smax_premium_preview(private=False)
+    st.stop()
 if _VIEW == "📚 Education":
     _education()
     st.stop()
@@ -30589,7 +31362,7 @@ if _VIEW == "💼 Ticker & Positions":
 # the board draws after the slowest single fetch, not the sum.
 _prefetch_parallel([
     (load_bars, (SYM, IS_CRYPTO)),
-    (load_overnight, (SYM,)),
+    *([(load_overnight, (SYM,))] if not _BEGINNER else []),
     (load_bars_long, (SYM, IS_CRYPTO)),
     (load_vix, ()),
     (load_weekly_ladder, (SYM, IS_CRYPTO)),
@@ -30597,7 +31370,7 @@ _prefetch_parallel([
     (load_daily_hist, (SYM,)),
     (load_vix_hist, ()),
     (_v3_load_market_headlines, ()),
-    (_v3_load_gainers_losers, ()),
+        (_v3_load_gainers_losers, ()),
 ])
 # v3.0 port (2026-12-07): the two ticker banners top the desk.
 st.subheader("🎬 Watch this first — The Process in 2 minutes")
@@ -32400,7 +33173,7 @@ st.markdown(
 st.caption(esc("New here? Watch this first — the 6 steps, explained start to finish. The interactive walkthrough and glossary are on the 📚 Education tab."))
 _scroll_anchor("positions_movers")
 _v3_render_banner()
-_tl_render_economic_calendar(SYM)
+_tl_render_economic_calendar(SYM) if not _BEGINNER else None
 st.caption(f"The Thompson Trading Desk trading board · symbol: {SYM} ({SYM_KIND.lower()}) · members only · refreshed {now.strftime('%a %b %-d, %I:%M %p ET')} · market data delayed")
 _scroll_anchor("desk_top")
 _restore_scroll_if_pending()
@@ -32566,6 +33339,11 @@ tick(); setInterval(tick, 1000);
         else:
             c4.metric("VIX", f"{_hv:.2f}")
         c5.metric("Range left", f"{_h_pdh - _h_pdl:.2f} pts")
+        _smax_gov = LG_DOWN_KILL if IS_SPY else (_h_pdh + _h_pdl) / 2.0
+        _g1, _g2, _g3 = st.columns(3)
+        _g1.metric("Governing line", f"{_smax_gov:.2f}", f"{_h_px - _smax_gov:+.2f} pts")
+        _g2.metric("Desk direction", "CALLS only" if _h_px > _smax_gov else "PUTS only")
+        _g3.metric("Budget", f"${float(st.session_state.get('budget_usd', 250)):,.0f}")
         if _hf["caption"]:
             st.caption(esc(_hf["caption"]))
         _tl_render_freshness(SYM, fallback_price=_h_px,
@@ -32587,8 +33365,9 @@ tick(); setInterval(tick, 1000);
         # Livermore upper/lower pivot box directly under the board's
         # line banner (Alexander, 2026-12-15), above Refresh primary
         # signal. One render for SPY and generic tickers alike.
-        _tl_render_pivot_box(SYM, _h_px,
-                             [b.get("close") for b in (_hb or [])][-8:])
+        if not _BEGINNER:
+            _tl_render_pivot_box(SYM, _h_px,
+                                 [b.get("close") for b in (_hb or [])][-8:])
         _gov_line = LG_DOWN_KILL if IS_SPY else (_h_pdh + _h_pdl) / 2.0
         _gov_up = _h_px > _gov_line
         _gov_name = ("weekly line 729.10" if IS_SPY else
@@ -32601,6 +33380,7 @@ tick(); setInterval(tick, 1000);
                        f"are context inside that direction — none of "
                        f"them overrides the governing line."))
     _board_header()
+    st.session_state["_smax_snapshot"]=(SYM,float(spot),float(PDH),float(PDL),float(LG_DOWN_KILL if IS_SPY else (PDH+PDL)/2.0),float(st.session_state.get("budget_usd",250)))
 
     # ---- Weekly ladder, loaded once here (2026-11-19):
     # the Long Game card in the primary block reads the ladder
@@ -32834,7 +33614,7 @@ tick(); setInterval(tick, 1000);
                     '</div></div>', unsafe_allow_html=True)
                 _tl_render_freshness(SYM, fallback_price=_spot, is_crypto=IS_CRYPTO)
                 st.caption(esc("Momentum meter (intraday PDH/PDL box) = where price sits in yesterday's box (green slides over red as price rises) — position in range, not a probability. INTRADAY BUY above PDH, INTRADAY SELL below PDL, HOLD inside. This intraday read never overrides the governing line that sets contract direction."))
-                _intraday_scalp_signal(SYM, _spot, _box_lo, _box_hi, _pk["up"])
+                if not _BEGINNER: _intraday_scalp_signal(SYM, _spot, _box_lo, _box_hi, _pk["up"])
         except Exception:
             pass
         _tp_render_meter(SYM, example_premium=_pk.get("prem"), example_label=_pk.get("label", ""))
@@ -32844,7 +33624,7 @@ tick(); setInterval(tick, 1000);
         _extra = [r for r in (_pk["win_rows"] or []) if r.get("Ask") and r["Ask"] > 0 and float(r["Strike"]) in _flags and float(r["Strike"]) not in _watch_keys]
         _extra.sort(key=lambda r: -int(r.get("Volume") or 0))
         _watch_full = [(w, True) for w in _watch] + [(r, False) for r in _extra[:5]]
-        if len(_watch_full) > 1:
+        if len(_watch_full) > 1 and not _BEGINNER:
             st.markdown(esc("**The liquidity watch list** — the most-held strikes in the tier window (ranked by open interest, volume breaking ties; the top row is the primary signal), plus any strike on this expiry flagged for unusual activity: ⚡ today's volume bigger than its whole open interest, 🏦 open interest at least 3× the typical strike and 1,000+. A flag means worth watching, not a signal — far-strike volume is often a hedge or one leg of a spread."))
             def _why_row(_w, _in_window):
                 _parts = []
@@ -33061,7 +33841,7 @@ tick(); setInterval(tick, 1000);
                         '</div></div>', unsafe_allow_html=True)
                     _tl_render_freshness(SYM, fallback_price=_spot_g, is_crypto=IS_CRYPTO)
                     st.caption(esc("Momentum meter (intraday PDH/PDL box) = where price sits in yesterday's box (green slides over red as price rises) — position in range, not a probability. INTRADAY BUY above PDH, INTRADAY SELL below PDL, HOLD inside. This intraday read never overrides the governing line that sets contract direction."))
-                    _intraday_scalp_signal(SYM, _spot_g, _box_lo, _box_hi, _up_g)
+                    if not _BEGINNER: _intraday_scalp_signal(SYM, _spot_g, _box_lo, _box_hi, _up_g)
             except Exception:
                 pass
             _tp_render_meter(SYM)
@@ -33134,13 +33914,15 @@ tick(); setInterval(tick, 1000);
             st.caption(esc(f"🔄 Re-prices every 60 seconds · last tick {datetime.now(ET).strftime('%-I:%M:%S %p ET')}"))
         _generic_liquidity(spot)
 
+    _render_my_fill_form(spot, up_default=(spot > (LG_DOWN_KILL if IS_SPY else (PDH+PDL)/2.0)))
+
     # Market Phase sits WITH the liquidity pick (the owner,
     # 2026-12-10): primary signal + phase read together just below
     # the board, above the secondary Long Game card.
-    _phase_card()
-    render_trending_sectors()
+    _phase_card() if not _BEGINNER else None
+    if not _BEGINNER: _smax_lazy("📊 Load trending sectors", "smax_sectors_on", render_trending_sectors)
     try:
-        _manip = detect_manipulation(bars, spot)
+        _manip = None if _BEGINNER else detect_manipulation(bars, spot)
     except Exception:
         _manip = None
     if _manip:
@@ -33153,293 +33935,282 @@ tick(); setInterval(tick, 1000);
     # always; the Market Phase is its companion read; the weekly
     # pillars scanner further down is the secondary play — the
     # fallback when the Long Game has nothing.
-    _section_refresh("long_game", "Long Game")
-    st.header("🥈 SECONDARY — The Long Game premium flip, read with the Market Phase")
-    st.caption(esc("The signal order on this desk: **⭐ the liquidity pick just below the board is the primary signal** — the contract. **🥈 The Long Game premium flip is the secondary signal** — the campaign card below: tiers, flip ladder, pyramid gate, kill line. The **🧭 Market Phase** card sits up with the liquidity pick: the phase the tape is in, read hand in hand with the primary signal. The weekly pillars setups reach you as chat alerts — the fallback, used only when the campaign has nothing."))
+    if not _BEGINNER:  # Beginner hides Long Game (display only)
+        _section_refresh("long_game", "Long Game")
+        st.header("🥈 SECONDARY — The Long Game premium flip, read with the Market Phase")
+        st.caption(esc("The signal order on this desk: **⭐ the liquidity pick just below the board is the primary signal** — the contract. **🥈 The Long Game premium flip is the secondary signal** — the campaign card below: tiers, flip ladder, pyramid gate, kill line. The **🧭 Market Phase** card sits up with the liquidity pick: the phase the tape is in, read hand in hand with the primary signal. The weekly pillars setups reach you as chat alerts — the fallback, used only when the campaign has nothing."))
 
-    # ---- MARKET PHASE card (2026-11-19) ----
-    # Directly under the board, before the chart and the game plan:
-    # what phase the tape is in — ACCUMULATION, DISTRIBUTION,
-    # CONSOLIDATION, or an honest TRENDING — read mechanically off
-    # the last 26 15m bars (see classify_phase by the footprints),
-    # with the entry line for the phase: which of the three entry
-    # patterns it supports and which it argues against, right now.
-    # ADVISORY ONLY, the footprints' status: it informs entries and
-    # never gates, delays or re-grades a signal. Its own 60s
-    # fragment, like the board header, so the read stays current
-    # without a manual refresh.
+        # ---- MARKET PHASE card (2026-11-19) ----
+        # Directly under the board, before the chart and the game plan:
+        # what phase the tape is in — ACCUMULATION, DISTRIBUTION,
+        # CONSOLIDATION, or an honest TRENDING — read mechanically off
+        # the last 26 15m bars (see classify_phase by the footprints),
+        # with the entry line for the phase: which of the three entry
+        # patterns it supports and which it argues against, right now.
+        # ADVISORY ONLY, the footprints' status: it informs entries and
+        # never gates, delays or re-grades a signal. Its own 60s
+        # fragment, like the board header, so the read stays current
+        # without a manual refresh.
 
-    @st.fragment(run_every=60)
-    def _lg_frame_live(_page_spot):
-        """THE LONG GAME — LIVE FRAME (2026-12-09): the
-        frame candidate, its liquidity pick and watch list, the plan,
-        the ladders, the pyramid gate and the kill line, re-run alone
-        every 60 seconds. The campaign frame (direction, weekly
-        target, kill line, tier) is read from the page's last full
-        run — changing any of those inputs forces a full rerun
-        anyway. What moves intraday is refreshed here: fresh bars
-        for spot, the chain caches cleared so the liquidity pick
-        re-reads the live book, and the contract count out of
-        session state (its widget lives on the page). A failed
-        refresh keeps the page's values; the next tick retries."""
-        spot = _page_spot
-        _lg_n = int(st.session_state.get("long_game_contracts", 1) or 1)
-        try:
-            pass
-        except Exception:
-            pass
-        try:
-            _lg_fresh = load_bars(SYM, IS_CRYPTO)
-            if _lg_fresh:
-                spot = float(_lg_fresh[-1]["close"])
-        except Exception:
-            pass
-        # Same shared computation as the primary-signal section
-        # under the board — one pick, named identically in both.
-        _pk = _lg_compute_pick(spot)
-        _lg_strike = _pk["strike"]; _lg_expiry = _pk["expiry"]
-        _lg_row = _pk["row"]; _lg_win_rows = _pk["win_rows"]
-        _lg_pick_strike = _pk["pick_strike"]; _lg_dte = _pk["dte"]
-        _lg_prem = _pk["prem"]; _lg_model = _pk["model"]
-        _lgplan = _pk["plan"]; _lglbl = _pk["label"]
-        _lgside = "upside" if _lg_up else "downside"
-        _lgdir = "up" if _lg_up else "down"
-        _lg_tier_rows = []
-        for _ti, _tp in enumerate(LG_TIERS_PTS):
-            _ts = _lg_tier_strike(spot, _lg_up, _tp)
+        @st.fragment(run_every=60)
+        def _lg_frame_live(_page_spot):
+            """THE LONG GAME — LIVE FRAME (2026-12-09): the
+            frame candidate, its liquidity pick and watch list, the plan,
+            the ladders, the pyramid gate and the kill line, re-run alone
+            every 60 seconds. The campaign frame (direction, weekly
+            target, kill line, tier) is read from the page's last full
+            run — changing any of those inputs forces a full rerun
+            anyway. What moves intraday is refreshed here: fresh bars
+            for spot, the chain caches cleared so the liquidity pick
+            re-reads the live book, and the contract count out of
+            session state (its widget lives on the page). A failed
+            refresh keeps the page's values; the next tick retries."""
+            spot = _page_spot
+            _lg_n = int(st.session_state.get("long_game_contracts", 1) or 1)
             try:
-                _tmp = bs_price(spot, _ts, _lg_up, abs(spot - _ts), vix if vix is not None else 20.0, _lg_dte)
+                pass
             except Exception:
-                _tmp = None
-            _lg_tier_rows.append({"Tier": ("40 OTM — default" if _ti == 0 else f"{int(_tp)} OTM"),
-                                  "Strike": _ts,
-                                  "Model premium": (f"${_tmp:.2f}" if _tmp is not None else "—"),
-                                  "Cost": (f"${_tmp * 100 * int(_lg_n):,.0f}" if _tmp is not None else "—")})
-        st.dataframe(pd.DataFrame(_lg_tier_rows), hide_index=True, width="stretch")
-        st.caption(esc("The tiers side by side, model premiums — supporting detail. The primary signal — the liquidity pick and its watch list — sits just below the board at the top of the desk; the strike it names is the most open interest within ±5 pts of the tier strike, volume breaking ties."))
-
-        _lg_conf = rsi_conflict_note(_lg_up, _lg_rsix)
-        if _lg_conf:
-            st.warning(esc(_lg_conf))
-        st.markdown(esc(f"The governing {'weekly line 729.10' if IS_SPY else f'{SYM} PDH/PDL midpoint line'} points **{_lgside}** ({'CALLS only' if _lg_up else 'PUTS only'}): {SYM} at **{spot:.2f}**; the candidate strike **{_lgplan['strike']}** is **{_lgplan['distance_pts']:.1f} pts away**" + (", inside the 40–60 tier range." if _lgplan["in_band"] else " — outside the 40–60 tier range.")))
-        if _lgplan["flips"]:
-            st.markdown(esc(f"**The flip ladder** — the premium marks that pay this position (profit on {_lgplan['contracts']} contract{'s' if _lgplan['contracts'] != 1 else ''}):"))
-            st.dataframe(pd.DataFrame([{"Premium mark": f"${_f['price']:.2f} ({_f['mult']:.2f}×)", "Position profit": f"{'+' if _f['profit'] >= 0 else '−'}${abs(_f['profit']):,.0f}"} for _f in _lgplan["flips"]]), hide_index=True, width="stretch")
-            st.markdown(esc(f"**Banking:** at **2×** sell {_lgplan['bank2_n']} and take the stake back" + (f" · at **3×** sell {_lgplan['bank3_n']} more" if _lgplan["bank3_n"] else "") + " · what is left rides as the runner — but **everything is out by the final week** before expiry. The flip is the exit; nobody plans to hold this to the touch or to expiry."))
-        if _lgplan["ladder"]:
-            st.markdown(esc(f"**If the move comes** — model values at ~7 days elapsed ({_lgplan['dte'] - 7} days left), IV ramped up as price nears the strike. A model estimate, anchored to the entry premium's own implied vol ({_lgplan['iv_entry'] * 100:.0f}%):"))
-            st.dataframe(pd.DataFrame([{"If SPY reaches": f"{_r['level']:.0f}", "Modeled premium": f"${_r['premium']:.2f}", "Position profit": f"{'+' if _r['profit'] >= 0 else '−'}${abs(_r['profit']):,.0f}"} for _r in _lgplan["ladder"]]), hide_index=True, width="stretch")
-        _lg_wc = []
-        try:
-            _lg_wk = {}
-            for _b in load_daily_hist():
-                if _b["date"] <= eval_date:
-                    _lg_wk.setdefault(_b["date"] - timedelta(days=_b["date"].weekday()), []).append(_b)
-            _lg_cur = eval_date - timedelta(days=eval_date.weekday())
-            _lg_wc = [_lg_wk[w][-1]["close"] for w in sorted(_lg_wk) if w < _lg_cur]
-        except Exception:
-            _lg_wc = []
-        _lgpyr = long_game_pyramid(_lg_wc, _lg_up, _lg_kill)
-        if _lgpyr["state"] == "STOPPED":
-            st.error(esc(f"🛑 **Adds STOPPED — thesis review.** The weekly close crossed back {'below' if _lg_up else 'above'} the kill line {_lg_kill:.2f} (last weekly close {_lgpyr['last_close']:.2f}) after the line had pointed {_lgdir}. The Livermore pyramid rule: adds stop entirely and the exit is armed — the thesis is over."))
-        else:
-            if _lgpyr["state"] == "CONFIRMED":
-                st.markdown(esc(f"**The pyramid gate: CONFIRMED.** Last weekly close {_lgpyr['last_close']:.2f} — the line still points {_lgdir}, so adds are live. Each add still needs its own week's close to keep confirming — winners add on confirmation, never on non-invalidation."))
-            elif _lgpyr["state"] == "WAITING":
-                st.markdown(esc(f"**The pyramid gate: NOT CONFIRMED.** Last weekly close {_lgpyr['last_close']:.2f} — the line has not confirmed {_lgdir} at weekly scale, so the schedule below is held: the anticipation stake only, until a weekly close {'above' if _lg_up else 'below'} {_lg_kill:.2f} confirms. Non-invalidation is not a buy reason."))
-            if _lgplan["add_dates"]:
-                _lg_adds = " · ".join(_d.strftime("%a %b %-d") for _d in _lgplan["add_dates"])
-                st.markdown(esc(f"**Weekly adds (the Livermore pyramid rule):** {_lg_adds} — each one conditional on that week's close keeping the line pointing {_lgdir}. Last add {_lgplan['add_dates'][-1].strftime('%a %b %-d')}; adds stop in the final week before the {_lg_expiry.strftime('%b %-d')} expiry."))
-            else:
-                st.markdown(esc("**Weekly adds:** none left on the calendar — the position is inside its final stretch and adds have stopped."))
-        st.markdown(esc(f"**Governing/kill line: {_lg_kill:.2f}** — a weekly close back {'below' if _lg_up else 'above'} it ends the thesis. Out, no debate."))
-
-        st.caption(esc(f"🔄 Live frame — the candidate and the watch list re-price every 60 seconds · last tick {datetime.now(ET).strftime('%-I:%M:%S %p ET')}"))
-    # ── THE LONG GAME (2026-11-14): the Livermore-style
-    # long-dated premium flip — 28–32 days out, struck at the tier
-    # strikes (40 OTM default; 50 / 60 beside it) in the direction
-    # the campaign frame points. It
-    # replaces the Magnet Ticket in this slot. The flip is the
-    # exit; adds run weekly under the Livermore pyramid rule.
-    # Advisory only — it never places, sizes or exits anything,
-    # and the contracts box is a planning figure.
-    st.subheader("🥈🏔️ Secondary signal — The Long Game premium flip")
-    _lg_n = st.number_input("Contracts", min_value=1, max_value=100, value=1, step=1, key="long_game_contracts",
-                            help="How many Long Game contracts the card plans around — the premium, the flip ladder and the model ladder all recompute to it. A planning figure only; the scanner budget box at the top is separate and untouched.")
-    _lg_line = LG_DOWN_KILL if IS_SPY else round((PDH + PDL) / 2, 2)
-    _lg_up = spot > _lg_line
-    _lg_kill = _lg_line
-    # ── STRIKE TIERS (2026-12-02): the strike is a
-    # distance tier off spot — 40 OTM by default, 50 / 60
-    # beside it — replacing the old 100–120 shelf distance.
-    _lg_tier_idx = st.radio("Strike tier (points OTM)", options=[0, 1, 2],
-                            format_func=lambda _i: "40 OTM — default" if _i == 0 else ("50 OTM" if _i == 1 else "60 OTM"),
-                            index=LG_TIER_DEFAULT, key="long_game_tier", horizontal=True)
-    _lg_tier_pts = LG_TIERS_PTS[int(_lg_tier_idx)] if IS_SPY else round(spot * (0.057, 0.071, 0.085)[int(_lg_tier_idx)], 2)
-    _lg_target = spot + _lg_tier_pts if _lg_up else spot - _lg_tier_pts
-    _lg_strike = _lg_tier_strike(spot, _lg_up, _lg_tier_pts)
-    # ── PHASE READ (2026-11-19): the campaign and
-    # the Market Phase work hand in hand — the phase read,
-    # restated against the campaign's direction. ADVISORY
-    # ONLY: the pyramid gate (the weekly close) still decides
-    # adds; the phase never gates the campaign.
-    _lg_phase = None
-    try:
-        _lg_phase = classify_phase(bars, PDH, PDL, _lad_h, _lad_l,
-                                   is_spy=IS_SPY, spot=spot)
-    except Exception:
-        _lg_phase = None
-    if _lg_phase is not None:
-        _lg_ph = _lg_phase["phase"]
-        if _lg_up:
-            _lg_ph_txt = {
-                "ACCUMULATION": "the phase SUPPORTS the campaign — buyers are absorbing supply at support, and the tape leans the campaign's way",
-                "DISTRIBUTION": "the phase argues AGAINST the campaign right now — sellers are unloading into strength, and the tape is fighting an upside campaign",
-                "CONSOLIDATION": "the phase gives the campaign no edge — neither side is winning the range, so the weekly line speaks alone",
-                "TRENDING": "the tape is trending, so there is no range phase to read — the campaign's weekly line governs",
-            }.get(_lg_ph)
-        else:
-            _lg_ph_txt = {
-                "DISTRIBUTION": "the phase SUPPORTS the campaign — sellers are unloading into strength, and the tape leans the campaign's way",
-                "ACCUMULATION": "the phase argues AGAINST the campaign right now — buyers are absorbing the dips, and the tape is fighting a downside campaign",
-                "CONSOLIDATION": "the phase gives the campaign no edge — neither side is winning the range, so the weekly line speaks alone",
-                "TRENDING": "the tape is trending, so there is no range phase to read — the campaign's weekly line governs",
-            }.get(_lg_ph)
-        if _lg_ph_txt:
-            st.markdown(esc(f"🧭 **Phase read for the campaign: {_lg_ph}** — {_lg_ph_txt}. Advisory only: the pyramid gate — the weekly close — still decides adds; the phase never gates the campaign."))
-    # ── WEEKLY RSI EXTREME (2026-12-02): the
-    # advisory extension banner. Weekly RSI in an extreme means
-    # price is stretched far from the line at weekly scale and
-    # flip risk rises — it never calls the flip: confirmation
-    # stays the weekly close vs the gate, and the banner never
-    # gates the campaign. Shows in both card branches (the
-    # frame's candidate and My Fill) — it is a property of the
-    # tape, not of the position.
-    _lg_rsix = {"rsi": None, "state": None, "forming": False}
-    try:
-        _lg_wcl, _lg_wform = load_weekly_closes(SYM, IS_CRYPTO)
-        _lg_rsix = weekly_rsi_extreme(_lg_wcl, forming=_lg_wform)
-    except Exception:
-        pass
-    if _lg_rsix["state"] is not None:
-        _lg_forming_bit = " This week's bar is still forming — the print can still move into Friday's close." if _lg_rsix["forming"] else ""
-        if _lg_rsix["state"] == "OVERSOLD":
-            st.warning(esc(f"⚠ **EXTREME EXTENSION — weekly RSI {_lg_rsix['rsi']:.0f} (oversold):** price is stretched far below the line. Flip risk rises — but the flip still confirms only on a weekly close above the gate ({_lg_kill:.2f}).{_lg_forming_bit}"))
-        else:
-            st.warning(esc(f"⚠ **EXTREME EXTENSION — weekly RSI {_lg_rsix['rsi']:.0f} (overbought):** price is stretched far above the line. Flip risk rises — but the flip still confirms only on a weekly close back below the gate ({_lg_kill:.2f}).{_lg_forming_bit}"))
-    # ── MY FILL override (2026-11-14): the card plans
-    # around the frame's candidate; this form lets him state the
-    # contract he ACTUALLY bought — side, strike, expiry, the
-    # premium he paid, contracts — and the whole card re-anchors
-    # to it: flip ladder off HIS entry, add dates off HIS expiry,
-    # a live mark against the chain. Session-only, like every
-    # position form on this desk (the In-Trade Manager's form is
-    # the pattern): the app cannot see his broker fills.
-    _lg_def_exp = _lg_pick_expiry(eval_date)
-    with st.expander("✍️ My Fill — track the contract I actually bought", expanded=False):
-        _lgf_on = st.checkbox("Track my fill", value=False, key="lg_fill_on",
-                              help="Re-anchor this whole card to the contract you actually bought, instead of the frame's candidate.")
-        _lgf_c = st.columns([1.1, 1, 1.2, 1, 1])
-        _lgf_side = _lgf_c[0].radio("Side", ["Puts", "Calls"], horizontal=True,
-                                    index=(1 if _lg_up else 0), key="lg_fill_side",
-                                    help="The position you hold.")
-        _lgf_strike = _lgf_c[1].number_input("Strike", min_value=0, max_value=max(2000, int(spot * 3)), step=1,
-                                             value=int(_lg_strike), key="lg_fill_strike")
-        _lgf_expiry = _lgf_c[2].date_input("Expiry", value=_lg_def_exp, key="lg_fill_expiry")
-        _lgf_entry = _lgf_c[3].number_input("My entry premium ($)", min_value=0.0, step=0.01,
-                                            format="%.2f", value=0.0, key="lg_fill_entry")
-        _lgf_n = _lgf_c[4].number_input("Contracts", min_value=0, max_value=500, step=1,
-                                        value=int(_lg_n), key="lg_fill_contracts")
-        st.caption(esc("Remembered in this browser only (localStorage) — it loads back next time you open the app here; nothing is stored server-side. The app cannot see your broker fills; this is the trade you tell it, the same honesty as the In-Trade Manager form."))
-    _lg_fill_active = bool(_lgf_on and _lgf_strike and int(_lgf_strike) > 0
-                           and _lgf_entry and float(_lgf_entry) > 0
-                           and _lgf_n and int(_lgf_n) >= 1
-                           and _lgf_expiry is not None)
-    if _lgf_on and not _lg_fill_active:
-        st.info(esc("**My Fill is on but not complete** — fill in the strike, your entry premium and the contracts, and the card re-anchors to your position. Until then it shows the frame's candidate."))
-    if _lg_fill_active:
-        _lgf_call = (_lgf_side == "Calls")
-        _lgf_strike_i = int(_lgf_strike)
-        _lgf_entry_f = round(float(_lgf_entry), 2)
-        _lgf_kill = _lg_line
-        _lgf_dir = "up" if _lgf_call else "down"
-        _lgf_dte = (_lgf_expiry - eval_date).days
-        _lgf_row = None
-        if _lgf_dte >= 0:
-            for _lg_loader in (load_chain, load_chain_far):
+                pass
+            try:
+                _lg_fresh = load_bars(SYM, IS_CRYPTO)
+                if _lg_fresh:
+                    spot = float(_lg_fresh[-1]["close"])
+            except Exception:
+                pass
+            # Same shared computation as the primary-signal section
+            # under the board — one pick, named identically in both.
+            _pk = _lg_compute_pick(spot)
+            _lg_strike = _pk["strike"]; _lg_expiry = _pk["expiry"]
+            _lg_row = _pk["row"]; _lg_win_rows = _pk["win_rows"]
+            _lg_pick_strike = _pk["pick_strike"]; _lg_dte = _pk["dte"]
+            _lg_prem = _pk["prem"]; _lg_model = _pk["model"]
+            _lgplan = _pk["plan"]; _lglbl = _pk["label"]
+            _lgside = "upside" if _lg_up else "downside"
+            _lgdir = "up" if _lg_up else "down"
+            _lg_tier_rows = []
+            for _ti, _tp in enumerate(LG_TIERS_PTS):
+                _ts = _lg_tier_strike(spot, _lg_up, _tp)
                 try:
-                    _lgf_ref = (_lgf_strike_i + 50) if not _lgf_call else (_lgf_strike_i - 50)
-                    _lgf_rows = _lg_loader(_lgf_expiry.strftime("%Y-%m-%d"), "call" if _lgf_call else "put", _lgf_ref)
-                    _lgf_row = next((r for r in _lgf_rows if int(round(r["Strike"])) == _lgf_strike_i and r["Ask"] > 0), None)
+                    _tmp = bs_price(spot, _ts, _lg_up, abs(spot - _ts), vix if vix is not None else 20.0, _lg_dte)
                 except Exception:
-                    _lgf_row = None
-                if _lgf_row is not None:
-                    break
-        _lgf_mark = None; _lgf_mark_model = True; _lgf_bid = None; _lgf_mid = None
-        if _lgf_row is not None:
-            _lgf_mark = float(_lgf_row["Ask"]); _lgf_mark_model = False
-            _lgf_bid = float(_lgf_row["Bid"])
-            _lgf_mid = (_lgf_bid + _lgf_mark) / 2 if _lgf_bid > 0 else None
-        elif _lgf_dte >= 0:
-            try:
-                _lgf_mark = bs_price(spot, _lgf_strike_i, _lgf_call, abs(spot - _lgf_strike_i), vix if vix is not None else 20.0, _lgf_dte)
-            except Exception:
-                _lgf_mark = None
-        _lgplan = long_game_plan(spot, _lgf_call, _lg_target, _lgf_kill, _lgf_expiry, eval_date,
-                                 _lgf_entry_f, False, int(_lgf_n),
-                                 strike_override=_lgf_strike_i, entry_premium=_lgf_entry_f,
-                                 mark_premium=_lgf_mark, mark_is_model=_lgf_mark_model)
-        _lglbl = f"SPY {_lgf_expiry.strftime('%b %-d').upper()} {_lgf_strike_i}{'C' if _lgf_call else 'P'}"
-        _lgf_pl = "s" if _lgplan["contracts"] != 1 else ""
-        if _lgplan["expired"]:
-            st.error(esc(f"⌛ **This fill's expiry ({_lgf_expiry.strftime('%a %b %-d')}) has passed.** The position is settled history — untick *Track my fill*, or enter the new fill, to track the next one."))
-        st.success(esc(f"🏔️ **Your position: {_lglbl} — your entry ${_lgf_entry_f:.2f}** · **{_lgplan['contracts']} contract{_lgf_pl} ≈ ${_lgplan['total_cost']:,.0f}** · {_lgplan['dte']} days out · expiry breakeven {_lgplan['breakeven']:.2f}. The premium is the whole risk. (Tracking your fill from ✍️ My Fill — not the frame's candidate.)"))
-        if _lgplan["in_final_week"]:
-            st.error(esc(f"⏰ **FINAL WEEK — adds stopped; this is the flip-or-out week.** Your {_lglbl} expires {_lgf_expiry.strftime('%a %b %-d')} — {_lgplan['dte']} day{'s' if _lgplan['dte'] != 1 else ''} left. The last week belongs to theta: bank the flip at the marks below or be out — nobody holds this into expiry."))
-        if _lgplan["mark"] is not None:
-            _lgf_src = (f"real delayed chain — bid ${_lgf_bid:.2f} · ask ${_lgplan['mark']:.2f}" + (f" · mid ${_lgf_mid:.2f}" if _lgf_mid else "")) if not _lgf_mark_model else "model estimate — the model runs rich on far strikes, so judge by the real ask when the chain has it"
-            st.info(esc(f"**Mark ${_lgplan['mark']:.2f}** ({_lgf_src}) — **{_lgplan['mark_multiple']:.2f}× your ${_lgf_entry_f:.2f} entry** · P/L at the mark: **{'+' if _lgplan['mark_profit'] >= 0 else '−'}${abs(_lgplan['mark_profit']):,.0f}** on {_lgplan['contracts']} contract{_lgf_pl}."))
-        elif not _lgplan["expired"]:
-            st.warning(esc("**The mark could not be priced right now** — the chain and the model both came back empty for your contract. The flip ladder below still runs off your entry; the mark retries on the next refresh."))
-        st.markdown(esc(f"**Your {_lglbl}** — the strike sits **{_lgplan['distance_pts']:.1f} pts away** from SPY at **{spot:.2f}**" + (", inside the 40–60 tier range." if _lgplan["in_band"] else " — outside the 40–60 tier range; the card tracks the contract you bought, not the tier the frame would have picked.")))
-        if _lgplan["flips"]:
-            st.markdown(esc(f"**The flip ladder** — the premium marks that pay this position, off **your ${_lgf_entry_f:.2f} entry** (profit on {_lgplan['contracts']} contract{_lgf_pl}):"))
-            st.dataframe(pd.DataFrame([{"Premium mark": f"${_f['price']:.2f} ({_f['mult']:.2f}×)", "Position profit": f"{'+' if _f['profit'] >= 0 else '−'}${abs(_f['profit']):,.0f}"} for _f in _lgplan["flips"]]), hide_index=True, width="stretch")
-            st.markdown(esc(f"**Banking:** at **2×** sell {_lgplan['bank2_n']} and take the stake back" + (f" · at **3×** sell {_lgplan['bank3_n']} more" if _lgplan["bank3_n"] else "") + " · what is left rides as the runner — but **everything is out by the final week** before expiry. The flip is the exit; nobody plans to hold this to the touch or to expiry."))
-        if _lgplan["ladder"] and _lgplan["dte"] > 7:
-            st.markdown(esc(f"**If the move comes** — model values at ~7 days elapsed ({_lgplan['dte'] - 7} days left), IV ramped up as price nears the strike. A model estimate, anchored to your entry premium's own implied vol ({_lgplan['iv_entry'] * 100:.0f}%):"))
-            st.dataframe(pd.DataFrame([{"If SPY reaches": f"{_r['level']:.0f}", "Modeled premium": f"${_r['premium']:.2f}", "Position profit": f"{'+' if _r['profit'] >= 0 else '−'}${abs(_r['profit']):,.0f}"} for _r in _lgplan["ladder"]]), hide_index=True, width="stretch")
-        _lg_wc = []
-        try:
-            _lg_wk = {}
-            for _b in load_daily_hist():
-                if _b["date"] <= eval_date:
-                    _lg_wk.setdefault(_b["date"] - timedelta(days=_b["date"].weekday()), []).append(_b)
-            _lg_cur = eval_date - timedelta(days=eval_date.weekday())
-            _lg_wc = [_lg_wk[w][-1]["close"] for w in sorted(_lg_wk) if w < _lg_cur]
-        except Exception:
+                    _tmp = None
+                _lg_tier_rows.append({"Tier": ("40 OTM — default" if _ti == 0 else f"{int(_tp)} OTM"),
+                                      "Strike": _ts,
+                                      "Model premium": (f"${_tmp:.2f}" if _tmp is not None else "—"),
+                                      "Cost": (f"${_tmp * 100 * int(_lg_n):,.0f}" if _tmp is not None else "—")})
+            st.dataframe(pd.DataFrame(_lg_tier_rows), hide_index=True, width="stretch")
+            st.caption(esc("The tiers side by side, model premiums — supporting detail. The primary signal — the liquidity pick and its watch list — sits just below the board at the top of the desk; the strike it names is the most open interest within ±5 pts of the tier strike, volume breaking ties."))
+
+            _lg_conf = rsi_conflict_note(_lg_up, _lg_rsix)
+            if _lg_conf:
+                st.warning(esc(_lg_conf))
+            st.markdown(esc(f"The governing {'weekly line 729.10' if IS_SPY else f'{SYM} PDH/PDL midpoint line'} points **{_lgside}** ({'CALLS only' if _lg_up else 'PUTS only'}): {SYM} at **{spot:.2f}**; the candidate strike **{_lgplan['strike']}** is **{_lgplan['distance_pts']:.1f} pts away**" + (", inside the 40–60 tier range." if _lgplan["in_band"] else " — outside the 40–60 tier range.")))
+            if _lgplan["flips"]:
+                st.markdown(esc(f"**The flip ladder** — the premium marks that pay this position (profit on {_lgplan['contracts']} contract{'s' if _lgplan['contracts'] != 1 else ''}):"))
+                st.dataframe(pd.DataFrame([{"Premium mark": f"${_f['price']:.2f} ({_f['mult']:.2f}×)", "Position profit": f"{'+' if _f['profit'] >= 0 else '−'}${abs(_f['profit']):,.0f}"} for _f in _lgplan["flips"]]), hide_index=True, width="stretch")
+                st.markdown(esc(f"**Banking:** at **2×** sell {_lgplan['bank2_n']} and take the stake back" + (f" · at **3×** sell {_lgplan['bank3_n']} more" if _lgplan["bank3_n"] else "") + " · what is left rides as the runner — but **everything is out by the final week** before expiry. The flip is the exit; nobody plans to hold this to the touch or to expiry."))
+            if _lgplan["ladder"]:
+                st.markdown(esc(f"**If the move comes** — model values at ~7 days elapsed ({_lgplan['dte'] - 7} days left), IV ramped up as price nears the strike. A model estimate, anchored to the entry premium's own implied vol ({_lgplan['iv_entry'] * 100:.0f}%):"))
+                st.dataframe(pd.DataFrame([{"If SPY reaches": f"{_r['level']:.0f}", "Modeled premium": f"${_r['premium']:.2f}", "Position profit": f"{'+' if _r['profit'] >= 0 else '−'}${abs(_r['profit']):,.0f}"} for _r in _lgplan["ladder"]]), hide_index=True, width="stretch")
             _lg_wc = []
-        _lgpyr = long_game_pyramid(_lg_wc, _lgf_call, _lgf_kill)
-        if _lgpyr["state"] == "STOPPED":
-            st.error(esc(f"🛑 **Adds STOPPED — thesis review.** The weekly close crossed back {'below' if _lgf_call else 'above'} the kill line {_lgf_kill:.2f} (last weekly close {_lgpyr['last_close']:.2f}) after the line had pointed {_lgf_dir}. The Livermore pyramid rule: adds stop entirely and the exit is armed — the thesis is over."))
-        else:
-            if _lgpyr["state"] == "CONFIRMED":
-                st.markdown(esc(f"**The pyramid gate: CONFIRMED.** Last weekly close {_lgpyr['last_close']:.2f} — the line still points {_lgf_dir}, so adds are live. Each add still needs its own week's close to keep confirming — winners add on confirmation, never on non-invalidation."))
-            elif _lgpyr["state"] == "WAITING":
-                st.markdown(esc(f"**The pyramid gate: NOT CONFIRMED.** Last weekly close {_lgpyr['last_close']:.2f} — the line has not confirmed {_lgf_dir} at weekly scale, so the schedule below is held: the anticipation stake only, until a weekly close {'above' if _lgf_call else 'below'} {_lgf_kill:.2f} confirms. Non-invalidation is not a buy reason."))
-            if _lgplan["add_dates"]:
-                _lg_adds = " · ".join(_d.strftime("%a %b %-d") for _d in _lgplan["add_dates"])
-                st.markdown(esc(f"**Weekly adds (the Livermore pyramid rule):** {_lg_adds} — each one conditional on that week's close keeping the line pointing {_lgf_dir}. Last add {_lgplan['add_dates'][-1].strftime('%a %b %-d')}; adds stop in the final week before the {_lgf_expiry.strftime('%b %-d')} expiry."))
+            try:
+                _lg_wk = {}
+                for _b in load_daily_hist():
+                    if _b["date"] <= eval_date:
+                        _lg_wk.setdefault(_b["date"] - timedelta(days=_b["date"].weekday()), []).append(_b)
+                _lg_cur = eval_date - timedelta(days=eval_date.weekday())
+                _lg_wc = [_lg_wk[w][-1]["close"] for w in sorted(_lg_wk) if w < _lg_cur]
+            except Exception:
+                _lg_wc = []
+            _lgpyr = long_game_pyramid(_lg_wc, _lg_up, _lg_kill)
+            if _lgpyr["state"] == "STOPPED":
+                st.error(esc(f"🛑 **Adds STOPPED — thesis review.** The weekly close crossed back {'below' if _lg_up else 'above'} the kill line {_lg_kill:.2f} (last weekly close {_lgpyr['last_close']:.2f}) after the line had pointed {_lgdir}. The Livermore pyramid rule: adds stop entirely and the exit is armed — the thesis is over."))
             else:
-                st.markdown(esc("**Weekly adds:** none left on the calendar — the position is inside its final stretch and adds have stopped."))
-        st.markdown(esc(f"**Governing/kill line: {_lgf_kill:.2f}** — a weekly close back {'below' if _lgf_call else 'above'} it ends the thesis. Out, no debate."))
-    else:
-        _lg_frame_live(spot)
-    st.markdown(esc(LONG_GAME_HOWTO_MD))
-    st.caption(esc("Advisory only — the contracts box is a planning figure. This card never places, sizes or exits a real order; entries and exits are always your manual call."))
+                if _lgpyr["state"] == "CONFIRMED":
+                    st.markdown(esc(f"**The pyramid gate: CONFIRMED.** Last weekly close {_lgpyr['last_close']:.2f} — the line still points {_lgdir}, so adds are live. Each add still needs its own week's close to keep confirming — winners add on confirmation, never on non-invalidation."))
+                elif _lgpyr["state"] == "WAITING":
+                    st.markdown(esc(f"**The pyramid gate: NOT CONFIRMED.** Last weekly close {_lgpyr['last_close']:.2f} — the line has not confirmed {_lgdir} at weekly scale, so the schedule below is held: the anticipation stake only, until a weekly close {'above' if _lg_up else 'below'} {_lg_kill:.2f} confirms. Non-invalidation is not a buy reason."))
+                if _lgplan["add_dates"]:
+                    _lg_adds = " · ".join(_d.strftime("%a %b %-d") for _d in _lgplan["add_dates"])
+                    st.markdown(esc(f"**Weekly adds (the Livermore pyramid rule):** {_lg_adds} — each one conditional on that week's close keeping the line pointing {_lgdir}. Last add {_lgplan['add_dates'][-1].strftime('%a %b %-d')}; adds stop in the final week before the {_lg_expiry.strftime('%b %-d')} expiry."))
+                else:
+                    st.markdown(esc("**Weekly adds:** none left on the calendar — the position is inside its final stretch and adds have stopped."))
+            st.markdown(esc(f"**Governing/kill line: {_lg_kill:.2f}** — a weekly close back {'below' if _lg_up else 'above'} it ends the thesis. Out, no debate."))
+
+            st.caption(esc(f"🔄 Live frame — the candidate and the watch list re-price every 60 seconds · last tick {datetime.now(ET).strftime('%-I:%M:%S %p ET')}"))
+        # ── THE LONG GAME (2026-11-14): the Livermore-style
+        # long-dated premium flip — 28–32 days out, struck at the tier
+        # strikes (40 OTM default; 50 / 60 beside it) in the direction
+        # the campaign frame points. It
+        # replaces the Magnet Ticket in this slot. The flip is the
+        # exit; adds run weekly under the Livermore pyramid rule.
+        # Advisory only — it never places, sizes or exits anything,
+        # and the contracts box is a planning figure.
+        st.subheader("🥈🏔️ Secondary signal — The Long Game premium flip")
+        _lg_n = st.number_input("Contracts", min_value=1, max_value=100, value=1, step=1, key="long_game_contracts",
+                                help="How many Long Game contracts the card plans around — the premium, the flip ladder and the model ladder all recompute to it. A planning figure only; the scanner budget box at the top is separate and untouched.")
+        _lg_line = LG_DOWN_KILL if IS_SPY else round((PDH + PDL) / 2, 2)
+        _lg_up = spot > _lg_line
+        _lg_kill = _lg_line
+        # ── STRIKE TIERS (2026-12-02): the strike is a
+        # distance tier off spot — 40 OTM by default, 50 / 60
+        # beside it — replacing the old 100–120 shelf distance.
+        _lg_tier_idx = st.radio("Strike tier (points OTM)", options=[0, 1, 2],
+                                format_func=lambda _i: "40 OTM — default" if _i == 0 else ("50 OTM" if _i == 1 else "60 OTM"),
+                                index=LG_TIER_DEFAULT, key="long_game_tier", horizontal=True)
+        _lg_tier_pts = LG_TIERS_PTS[int(_lg_tier_idx)] if IS_SPY else round(spot * (0.057, 0.071, 0.085)[int(_lg_tier_idx)], 2)
+        _lg_target = spot + _lg_tier_pts if _lg_up else spot - _lg_tier_pts
+        _lg_strike = _lg_tier_strike(spot, _lg_up, _lg_tier_pts)
+        # ── PHASE READ (2026-11-19): the campaign and
+        # the Market Phase work hand in hand — the phase read,
+        # restated against the campaign's direction. ADVISORY
+        # ONLY: the pyramid gate (the weekly close) still decides
+        # adds; the phase never gates the campaign.
+        _lg_phase = None
+        try:
+            _lg_phase = classify_phase(bars, PDH, PDL, _lad_h, _lad_l,
+                                       is_spy=IS_SPY, spot=spot)
+        except Exception:
+            _lg_phase = None
+        if _lg_phase is not None:
+            _lg_ph = _lg_phase["phase"]
+            if _lg_up:
+                _lg_ph_txt = {
+                    "ACCUMULATION": "the phase SUPPORTS the campaign — buyers are absorbing supply at support, and the tape leans the campaign's way",
+                    "DISTRIBUTION": "the phase argues AGAINST the campaign right now — sellers are unloading into strength, and the tape is fighting an upside campaign",
+                    "CONSOLIDATION": "the phase gives the campaign no edge — neither side is winning the range, so the weekly line speaks alone",
+                    "TRENDING": "the tape is trending, so there is no range phase to read — the campaign's weekly line governs",
+                }.get(_lg_ph)
+            else:
+                _lg_ph_txt = {
+                    "DISTRIBUTION": "the phase SUPPORTS the campaign — sellers are unloading into strength, and the tape leans the campaign's way",
+                    "ACCUMULATION": "the phase argues AGAINST the campaign right now — buyers are absorbing the dips, and the tape is fighting a downside campaign",
+                    "CONSOLIDATION": "the phase gives the campaign no edge — neither side is winning the range, so the weekly line speaks alone",
+                    "TRENDING": "the tape is trending, so there is no range phase to read — the campaign's weekly line governs",
+                }.get(_lg_ph)
+            if _lg_ph_txt:
+                st.markdown(esc(f"🧭 **Phase read for the campaign: {_lg_ph}** — {_lg_ph_txt}. Advisory only: the pyramid gate — the weekly close — still decides adds; the phase never gates the campaign."))
+        # ── WEEKLY RSI EXTREME (2026-12-02): the
+        # advisory extension banner. Weekly RSI in an extreme means
+        # price is stretched far from the line at weekly scale and
+        # flip risk rises — it never calls the flip: confirmation
+        # stays the weekly close vs the gate, and the banner never
+        # gates the campaign. Shows in both card branches (the
+        # frame's candidate and My Fill) — it is a property of the
+        # tape, not of the position.
+        _lg_rsix = {"rsi": None, "state": None, "forming": False}
+        try:
+            _lg_wcl, _lg_wform = load_weekly_closes(SYM, IS_CRYPTO)
+            _lg_rsix = weekly_rsi_extreme(_lg_wcl, forming=_lg_wform)
+        except Exception:
+            pass
+        if _lg_rsix["state"] is not None:
+            _lg_forming_bit = " This week's bar is still forming — the print can still move into Friday's close." if _lg_rsix["forming"] else ""
+            if _lg_rsix["state"] == "OVERSOLD":
+                st.warning(esc(f"⚠ **EXTREME EXTENSION — weekly RSI {_lg_rsix['rsi']:.0f} (oversold):** price is stretched far below the line. Flip risk rises — but the flip still confirms only on a weekly close above the gate ({_lg_kill:.2f}).{_lg_forming_bit}"))
+            else:
+                st.warning(esc(f"⚠ **EXTREME EXTENSION — weekly RSI {_lg_rsix['rsi']:.0f} (overbought):** price is stretched far above the line. Flip risk rises — but the flip still confirms only on a weekly close back below the gate ({_lg_kill:.2f}).{_lg_forming_bit}"))
+        # ── MY FILL override (2026-11-14): the card plans
+        # around the frame's candidate; this form lets him state the
+        # contract he ACTUALLY bought — side, strike, expiry, the
+        # premium he paid, contracts — and the whole card re-anchors
+        # to it: flip ladder off HIS entry, add dates off HIS expiry,
+        # a live mark against the chain. Session-only, like every
+        # position form on this desk (the In-Trade Manager's form is
+        # the pattern): the app cannot see his broker fills.
+        _ss=st.session_state
+        _lgf_on=bool(_ss.get("lg_fill_on")); _lgf_side=_ss.get("lg_fill_side") or ("Calls" if _lg_up else "Puts")
+        _lgf_strike=_ss.get("lg_fill_strike") or _lg_strike; _lgf_expiry=_ss.get("lg_fill_expiry") or _lg_pick_expiry(eval_date)
+        _lgf_entry=_ss.get("lg_fill_entry") or 0.0; _lgf_n=_ss.get("lg_fill_contracts") or _lg_n
+        _lg_fill_active = bool(_lgf_on and _lgf_strike and int(_lgf_strike) > 0
+                               and _lgf_entry and float(_lgf_entry) > 0
+                               and _lgf_n and int(_lgf_n) >= 1
+                               and _lgf_expiry is not None)
+        if _lgf_on and not _lg_fill_active:
+            st.info(esc("**My Fill is on but not complete** — fill in the strike, your entry premium and the contracts, and the card re-anchors to your position. Until then it shows the frame's candidate."))
+        if _lg_fill_active:
+            _lgf_call = (_lgf_side == "Calls")
+            _lgf_strike_i = int(_lgf_strike)
+            _lgf_entry_f = round(float(_lgf_entry), 2)
+            _lgf_kill = _lg_line
+            _lgf_dir = "up" if _lgf_call else "down"
+            _lgf_dte = (_lgf_expiry - eval_date).days
+            _lgf_row = None
+            if _lgf_dte >= 0:
+                for _lg_loader in (load_chain, load_chain_far):
+                    try:
+                        _lgf_ref = (_lgf_strike_i + 50) if not _lgf_call else (_lgf_strike_i - 50)
+                        _lgf_rows = _lg_loader(_lgf_expiry.strftime("%Y-%m-%d"), "call" if _lgf_call else "put", _lgf_ref)
+                        _lgf_row = next((r for r in _lgf_rows if int(round(r["Strike"])) == _lgf_strike_i and r["Ask"] > 0), None)
+                    except Exception:
+                        _lgf_row = None
+                    if _lgf_row is not None:
+                        break
+            _lgf_mark = None; _lgf_mark_model = True; _lgf_bid = None; _lgf_mid = None
+            if _lgf_row is not None:
+                _lgf_mark = float(_lgf_row["Ask"]); _lgf_mark_model = False
+                _lgf_bid = float(_lgf_row["Bid"])
+                _lgf_mid = (_lgf_bid + _lgf_mark) / 2 if _lgf_bid > 0 else None
+            elif _lgf_dte >= 0:
+                try:
+                    _lgf_mark = bs_price(spot, _lgf_strike_i, _lgf_call, abs(spot - _lgf_strike_i), vix if vix is not None else 20.0, _lgf_dte)
+                except Exception:
+                    _lgf_mark = None
+            _lgplan = long_game_plan(spot, _lgf_call, _lg_target, _lgf_kill, _lgf_expiry, eval_date,
+                                     _lgf_entry_f, False, int(_lgf_n),
+                                     strike_override=_lgf_strike_i, entry_premium=_lgf_entry_f,
+                                     mark_premium=_lgf_mark, mark_is_model=_lgf_mark_model)
+            _lglbl = f"SPY {_lgf_expiry.strftime('%b %-d').upper()} {_lgf_strike_i}{'C' if _lgf_call else 'P'}"
+            _lgf_pl = "s" if _lgplan["contracts"] != 1 else ""
+            if _lgplan["expired"]:
+                st.error(esc(f"⌛ **This fill's expiry ({_lgf_expiry.strftime('%a %b %-d')}) has passed.** The position is settled history — untick *Track my fill*, or enter the new fill, to track the next one."))
+            st.success(esc(f"🏔️ **Your position: {_lglbl} — your entry ${_lgf_entry_f:.2f}** · **{_lgplan['contracts']} contract{_lgf_pl} ≈ ${_lgplan['total_cost']:,.0f}** · {_lgplan['dte']} days out · expiry breakeven {_lgplan['breakeven']:.2f}. The premium is the whole risk. (Tracking your fill from ✍️ My Fill — not the frame's candidate.)"))
+            if _lgplan["in_final_week"]:
+                st.error(esc(f"⏰ **FINAL WEEK — adds stopped; this is the flip-or-out week.** Your {_lglbl} expires {_lgf_expiry.strftime('%a %b %-d')} — {_lgplan['dte']} day{'s' if _lgplan['dte'] != 1 else ''} left. The last week belongs to theta: bank the flip at the marks below or be out — nobody holds this into expiry."))
+            if _lgplan["mark"] is not None:
+                _lgf_src = (f"real delayed chain — bid ${_lgf_bid:.2f} · ask ${_lgplan['mark']:.2f}" + (f" · mid ${_lgf_mid:.2f}" if _lgf_mid else "")) if not _lgf_mark_model else "model estimate — the model runs rich on far strikes, so judge by the real ask when the chain has it"
+                st.info(esc(f"**Mark ${_lgplan['mark']:.2f}** ({_lgf_src}) — **{_lgplan['mark_multiple']:.2f}× your ${_lgf_entry_f:.2f} entry** · P/L at the mark: **{'+' if _lgplan['mark_profit'] >= 0 else '−'}${abs(_lgplan['mark_profit']):,.0f}** on {_lgplan['contracts']} contract{_lgf_pl}."))
+            elif not _lgplan["expired"]:
+                st.warning(esc("**The mark could not be priced right now** — the chain and the model both came back empty for your contract. The flip ladder below still runs off your entry; the mark retries on the next refresh."))
+            st.markdown(esc(f"**Your {_lglbl}** — the strike sits **{_lgplan['distance_pts']:.1f} pts away** from SPY at **{spot:.2f}**" + (", inside the 40–60 tier range." if _lgplan["in_band"] else " — outside the 40–60 tier range; the card tracks the contract you bought, not the tier the frame would have picked.")))
+            if _lgplan["flips"]:
+                st.markdown(esc(f"**The flip ladder** — the premium marks that pay this position, off **your ${_lgf_entry_f:.2f} entry** (profit on {_lgplan['contracts']} contract{_lgf_pl}):"))
+                st.dataframe(pd.DataFrame([{"Premium mark": f"${_f['price']:.2f} ({_f['mult']:.2f}×)", "Position profit": f"{'+' if _f['profit'] >= 0 else '−'}${abs(_f['profit']):,.0f}"} for _f in _lgplan["flips"]]), hide_index=True, width="stretch")
+                st.markdown(esc(f"**Banking:** at **2×** sell {_lgplan['bank2_n']} and take the stake back" + (f" · at **3×** sell {_lgplan['bank3_n']} more" if _lgplan["bank3_n"] else "") + " · what is left rides as the runner — but **everything is out by the final week** before expiry. The flip is the exit; nobody plans to hold this to the touch or to expiry."))
+            if _lgplan["ladder"] and _lgplan["dte"] > 7:
+                st.markdown(esc(f"**If the move comes** — model values at ~7 days elapsed ({_lgplan['dte'] - 7} days left), IV ramped up as price nears the strike. A model estimate, anchored to your entry premium's own implied vol ({_lgplan['iv_entry'] * 100:.0f}%):"))
+                st.dataframe(pd.DataFrame([{"If SPY reaches": f"{_r['level']:.0f}", "Modeled premium": f"${_r['premium']:.2f}", "Position profit": f"{'+' if _r['profit'] >= 0 else '−'}${abs(_r['profit']):,.0f}"} for _r in _lgplan["ladder"]]), hide_index=True, width="stretch")
+            _lg_wc = []
+            try:
+                _lg_wk = {}
+                for _b in load_daily_hist():
+                    if _b["date"] <= eval_date:
+                        _lg_wk.setdefault(_b["date"] - timedelta(days=_b["date"].weekday()), []).append(_b)
+                _lg_cur = eval_date - timedelta(days=eval_date.weekday())
+                _lg_wc = [_lg_wk[w][-1]["close"] for w in sorted(_lg_wk) if w < _lg_cur]
+            except Exception:
+                _lg_wc = []
+            _lgpyr = long_game_pyramid(_lg_wc, _lgf_call, _lgf_kill)
+            if _lgpyr["state"] == "STOPPED":
+                st.error(esc(f"🛑 **Adds STOPPED — thesis review.** The weekly close crossed back {'below' if _lgf_call else 'above'} the kill line {_lgf_kill:.2f} (last weekly close {_lgpyr['last_close']:.2f}) after the line had pointed {_lgf_dir}. The Livermore pyramid rule: adds stop entirely and the exit is armed — the thesis is over."))
+            else:
+                if _lgpyr["state"] == "CONFIRMED":
+                    st.markdown(esc(f"**The pyramid gate: CONFIRMED.** Last weekly close {_lgpyr['last_close']:.2f} — the line still points {_lgf_dir}, so adds are live. Each add still needs its own week's close to keep confirming — winners add on confirmation, never on non-invalidation."))
+                elif _lgpyr["state"] == "WAITING":
+                    st.markdown(esc(f"**The pyramid gate: NOT CONFIRMED.** Last weekly close {_lgpyr['last_close']:.2f} — the line has not confirmed {_lgf_dir} at weekly scale, so the schedule below is held: the anticipation stake only, until a weekly close {'above' if _lgf_call else 'below'} {_lgf_kill:.2f} confirms. Non-invalidation is not a buy reason."))
+                if _lgplan["add_dates"]:
+                    _lg_adds = " · ".join(_d.strftime("%a %b %-d") for _d in _lgplan["add_dates"])
+                    st.markdown(esc(f"**Weekly adds (the Livermore pyramid rule):** {_lg_adds} — each one conditional on that week's close keeping the line pointing {_lgf_dir}. Last add {_lgplan['add_dates'][-1].strftime('%a %b %-d')}; adds stop in the final week before the {_lgf_expiry.strftime('%b %-d')} expiry."))
+                else:
+                    st.markdown(esc("**Weekly adds:** none left on the calendar — the position is inside its final stretch and adds have stopped."))
+            st.markdown(esc(f"**Governing/kill line: {_lgf_kill:.2f}** — a weekly close back {'below' if _lgf_call else 'above'} it ends the thesis. Out, no debate."))
+        else:
+            _lg_frame_live(spot)
+        st.markdown(esc(LONG_GAME_HOWTO_MD))
+        st.caption(esc("Advisory only — the contracts box is a planning figure. This card never places, sizes or exits a real order; entries and exits are always your manual call."))
 
 # ---- SPY candlestick chart with the lines — LIVE (auto-refreshes every minute) ----
-def _candle_spec(pdh_, pdl_, stretch_lv=None):
+def _candle_spec(pdh_, pdl_, stretch_lv=None, gov_lv=None):
     _spec = {
         "height": 340,
         "layer": [
@@ -33473,6 +34244,11 @@ def _candle_spec(pdh_, pdl_, stretch_lv=None):
                           "tooltip": [{"field": "time", "title": "Period"}]}},
         ],
     }
+    if gov_lv:
+        _spec["layer"].append(
+            {"mark": {"type": "rule", "strokeWidth": 2, "strokeDash": [8, 4],
+                      "color": "#F59E0B", "opacity": 0.95},
+             "encoding": {"y": {"datum": gov_lv, "type": "quantitative"}}})
     if stretch_lv:
         for _lv, _dash, _w in stretch_lv:
             _spec["layer"].append(
@@ -33482,6 +34258,8 @@ def _candle_spec(pdh_, pdl_, stretch_lv=None):
 
 @st.fragment(run_every=60)
 def _live_chart():
+    if st.session_state.get("_desk_beginner"):
+        return  # Beginner: no chart/tape/overnight/ITM/flip
     try:
         fresh_bars, fresh_price = load_bars(SYM, IS_CRYPTO)
     except Exception:
@@ -33552,7 +34330,7 @@ def _live_chart():
             for _k in ("dn1.0", "up1.0", "dn1.5", "up1.5", "dn2.5", "up2.5"):
                 if _s_lo <= _stretch["levels"][_k] <= _s_hi:
                     _stretch_lv.append((_stretch["levels"][_k], [4, 3], 1))
-        st.vega_lite_chart(cdf, _candle_spec(f_pdh, f_pdl, _stretch_lv), width="stretch")
+        st.vega_lite_chart(cdf, _candle_spec(f_pdh, f_pdl, _stretch_lv, gov_lv=(LG_DOWN_KILL if IS_SPY else (f_pdh + f_pdl) / 2.0)), width="stretch")
     except Exception:
         fallback_df = pd.DataFrame({
             SYM: cdf["close"].tolist(), "PDH": [f_pdh] * len(cdf), "PDL": [f_pdl] * len(cdf)},
@@ -33618,8 +34396,9 @@ tick(); setInterval(tick, 1000);
 """.replace("__MODE__", _mode), height=56)
         except Exception:
             pass
-    st.caption(f"{SYM} {cap_unit} — green up, red down — against yesterday's high (gold) and yesterday's low (blue) \u2014 today's two lines. This chart refreshes itself every minute; the feed behind it is delayed about 15 minutes.")
+    st.caption(f"{SYM} {cap_unit} — green up, red down — against yesterday's high (gold), yesterday's low (blue) and the governing line (dashed amber{ ', 729.10 for SPY' if IS_SPY else ''}) \u2014 today's lines. This chart refreshes itself every minute; the feed behind it is delayed about 15 minutes.")
 
+def _tape_block():
     # ---- SECONDARY BLOCK divider (2026-11-19) ----
     # Everything from the chart down is the weekly pillars block —
     # the secondary play. It leads only when the Long Game has
@@ -33681,7 +34460,7 @@ tick(); setInterval(tick, 1000);
             st.caption("🌙 Overnight board — waiting on the data feed.")
             return
         st.markdown(esc("\n\n".join(_ob_strip_lines(_ob_r))))
-    _overnight_board()
+    _smax_lazy("🌙 Load overnight board", "smax_overnight_on", _overnight_board)
     # ---- weekly map ----
     try:
         long_bars = load_bars_long(SYM, IS_CRYPTO)
@@ -33982,6 +34761,9 @@ tick(); setInterval(tick, 1000);
 
 
     st.info(esc("📓 **The System — the full pillars playbook — lives on the 📚 Education tab now** — switch views at the top."))
+
+if not _BEGINNER:
+    _tape_block()
 
 if not bars:
     st.info("No bars loaded — check back during market hours.")
