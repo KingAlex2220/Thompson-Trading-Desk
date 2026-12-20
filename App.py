@@ -1810,7 +1810,7 @@ def money(x):
     return "n/a" if x is None else f"${float(x):,.2f}"
 
 # ---------------- data layer ----------------
-def _fetch(url, timeout=8, headers=None):
+def _fetch(url, timeout=8, headers=None, attempts=2):
     """Fetch JSON with retries and a mirror-host fallback.
 
     Yahoo throttles datacenter IPs intermittently (HTTP 403/429/499 — the
@@ -1828,7 +1828,7 @@ def _fetch(url, timeout=8, headers=None):
     if "query1.finance.yahoo.com" in url:
         urls.append(url.replace("query1.finance.yahoo.com", "query2.finance.yahoo.com"))
     last = None
-    for attempt in range(2):
+    for attempt in range(attempts):
         for u in urls:
             try:
                 req = urllib.request.Request(u, headers=headers)
@@ -2240,7 +2240,7 @@ _SCR_NASDAQ_HEADERS = {
 }
 
 
-def _scr_fetch_nasdaq(url, referer, escalate=False):
+def _scr_fetch_nasdaq(url, referer, escalate=False, timeout=8, attempts=2):
     """One Nasdaq API call, through the shared _fetch but with the
     browser-grade headers above. With escalate=True — the universe
     call, the one whose failure kills the scan — a failed round is
@@ -2250,12 +2250,12 @@ def _scr_fetch_nasdaq(url, referer, escalate=False):
     headers = dict(_SCR_NASDAQ_HEADERS)
     headers["Referer"] = referer
     try:
-        return _fetch(url, headers=headers)
+        return _fetch(url, headers=headers, timeout=timeout, attempts=attempts)
     except Exception:
         if not escalate:
             raise
         time.sleep(4)
-        return _fetch(url, headers=headers)
+        return _fetch(url, headers=headers, timeout=timeout, attempts=attempts)
 
 
 def _scr_universe_nasdaq():
@@ -2407,14 +2407,26 @@ def _scr_load_earnings():
     A failed day is skipped, never fatal."""
     out = {}
     today = datetime.now(ET).date()
-    for k in range(14):
-        d = today + timedelta(days=k)
-        if d.weekday() >= 5:
-            continue
+    days = [today + timedelta(days=k) for k in range(14)
+            if (today + timedelta(days=k)).weekday() < 5]
+    # Speed fix 2026-12-20: these 10 Nasdaq calls ran one after
+    # another on the Full Desk load path; when Nasdaq hangs (it
+    # timed out at 10s+ on Dec 20) that stacked to minutes of
+    # section-by-section loading. Fetch the days in parallel with
+    # a short timeout — same data, wait is the slowest day, not
+    # the sum. Earliest date still wins (days processed in order).
+    def _one_day(d):
         try:
-            data = _scr_fetch_nasdaq(f"https://api.nasdaq.com/api/calendar/earnings?date={d.isoformat()}",
-                                     "https://www.nasdaq.com/market-activity/earnings")
+            return d, _scr_fetch_nasdaq(
+                f"https://api.nasdaq.com/api/calendar/earnings?date={d.isoformat()}",
+                "https://www.nasdaq.com/market-activity/earnings", timeout=3, attempts=1)
         except Exception:
+            return d, None
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        fetched = list(ex.map(_one_day, days))
+    for d, data in fetched:
+        if not data:
             continue
         for r in (((data.get("data") or {}).get("rows")) or []):
             sym = str(r.get("symbol") or "").strip().upper()
@@ -4026,11 +4038,31 @@ def _num(x):
         return 0.0
 
 @st.cache_data(ttl=300, show_spinner=False)
+def _nasdaq_chain_rows(expiry_str, far):
+    """Raw Nasdaq chain rows for one expiry, cached by expiry only.
+    Speed fix 2026-12-20: load_chain used to cache on (expiry, side,
+    spot) — spot moves every rerun, so the cache never hit and every
+    section paid a fresh Nasdaq fetch; when Nasdaq hangs (Dec 20:
+    10s+ timeouts) that stacked section by section into minutes.
+    Now the raw rows cache per expiry, failures return [] and cache
+    too (callers already fall back to model pricing), one attempt
+    with a 3s timeout. Filtering below is byte-identical."""
+    try:
+        if far:
+            _exp = datetime.strptime(expiry_str, "%Y-%m-%d").date()
+            _next = (_exp + timedelta(days=1)).isoformat()
+            url = f"https://api.nasdaq.com/api/quote/SPY/option-chain?assetclass=etf&fromdate={expiry_str}&todate={_next}&limit=9999"
+        else:
+            url = f"https://api.nasdaq.com/api/quote/SPY/option-chain?assetclass=etf&date={expiry_str}&limit=9999"
+        data = _fetch(url, timeout=3, attempts=1)
+        return data["data"]["table"]["rows"] or []
+    except Exception:
+        return []
+
+
 def load_chain(expiry_str, side, spot):
     """Nasdaq delayed chain: strikes 8-60 OTM for one expiry/side. Returns list of dicts."""
-    url = f"https://api.nasdaq.com/api/quote/SPY/option-chain?assetclass=etf&date={expiry_str}&limit=9999"
-    data = _fetch(url, timeout=8)
-    rows = data["data"]["table"]["rows"]
+    rows = _nasdaq_chain_rows(expiry_str, False)
     exp_dt = datetime.strptime(expiry_str, "%Y-%m-%d")
     label = exp_dt.strftime("%b ") + str(exp_dt.day)
     pre = "p_" if side == "put" else "c_"
@@ -4054,7 +4086,6 @@ def load_chain(expiry_str, side, spot):
 
 
 
-@st.cache_data(ttl=300, show_spinner=False)
 def load_chain_far(expiry_str, side, spot):
     """Nasdaq delayed chain for a FAR expiry (the Long Game, 2026-11-14):
     the same endpoint and row shape as load_chain, but windowed with
@@ -4063,10 +4094,7 @@ def load_chain_far(expiry_str, side, spot):
     reach a 30+ day expiry. `spot` plays the same role as in
     load_chain: the 8-60 OTM filter's reference, nothing more."""
     _exp = datetime.strptime(expiry_str, "%Y-%m-%d").date()
-    _next = (_exp + timedelta(days=1)).isoformat()
-    url = f"https://api.nasdaq.com/api/quote/SPY/option-chain?assetclass=etf&fromdate={expiry_str}&todate={_next}&limit=9999"
-    data = _fetch(url, timeout=8)
-    rows = data["data"]["table"]["rows"]
+    rows = _nasdaq_chain_rows(expiry_str, True)
     label = _exp.strftime("%b ") + str(_exp.day)
     pre = "p_" if side == "put" else "c_"
     out, seen = [], set()
@@ -8155,11 +8183,22 @@ def _tl_render_economic_calendar(sym):
     try:
         today = datetime.now(ET).date()
         events = _tl_upcoming_macro(today)
+        sym_u = str(sym or "").upper()
+        # Speed fix 2026-12-20: ETFs/indexes/crypto have no earnings
+        # date, so don't pay the Nasdaq calendar fetch for them at
+        # all (SPY is the desk default — this was pure wait).
+        _no_earnings = {"SPY", "QQQ", "DIA", "IWM", "GLD", "SLV", "TLT",
+                        "XLF", "XLK", "XLE", "XLV", "XLY", "XLP", "XLI",
+                        "XLB", "XLU", "XLRE", "XLC", "SMH", "ARKK", "EEM",
+                        "EFA", "HYG", "LQD", "USO", "UNG", "UVXY", "VXX",
+                        "SQQQ", "TQQQ", "SPX", "NDX", "RUT", "VIX"}
         try:
-            earnings = _scr_load_earnings()
+            earnings = (None if (sym_u in _no_earnings
+                                 or sym_u.startswith("^")
+                                 or sym_u.endswith("-USD"))
+                        else _scr_load_earnings())
         except Exception:
             earnings = None
-        sym_u = str(sym or "").upper()
         if earnings and sym_u in earnings:
             try:
                 ed = _v3_date.fromisoformat(earnings[sym_u][0])
@@ -13094,7 +13133,7 @@ if st.button("🔄 Refresh live data"):
     load_bars_long.clear()
     load_overnight.clear()
     load_vix.clear()
-    load_chain.clear()
+    _nasdaq_chain_rows.clear()
     load_weekly_ladder.clear()
     st.session_state["tl_scroll_target"] = "desk_top"
     st.rerun()
@@ -13315,6 +13354,15 @@ tick(); setInterval(tick, 1000);
         _adj = sorted([_pick - timedelta(days=7), _pick + timedelta(days=7)],
                       key=lambda c: abs((c - eval_date).days - 30))
         _expiry = _pick; _row = None; _win_rows = []
+        # Speed fix 2026-12-20: warm all expiry/loader combos in
+        # parallel first — same order, same pick, wait is the
+        # slowest single chain fetch, not six in a row.
+        _ref0 = (_strike + 50) if not _up else (_strike - 50)
+        _prefetch_parallel(
+            [(_loader, (_lc.strftime("%Y-%m-%d"),
+                        "call" if _up else "put", _ref0))
+             for _lc in [_pick] + _adj
+             for _loader in (load_chain, load_chain_far)])
         for _lc in [_pick] + _adj:
             _r = None
             for _loader in (load_chain, load_chain_far):
