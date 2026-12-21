@@ -27,9 +27,24 @@ def _tl_render_dark_mode_legibility():
         _theme = str(st.context.theme.type or "").lower()
     except Exception:
         _theme = ""
+    if _theme == "light":
+        # Light page must carry dark letters even if a prior dark
+        # session's CSS lingers (Alexander screenshot 2026-12-21:
+        # white-on-white labels/buttons).
+        st.markdown(
+            "<style>"
+            ".stApp,[data-testid='stAppViewContainer'],[data-testid='stMain'],section.main{background:#ffffff !important;color:#111827 !important}"
+            ".stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp h5,.stApp h6,.stApp p,.stApp li,.stApp label,.stApp summary,.stApp td,.stApp th{color:#111827 !important}"
+            "[data-testid='stMarkdownContainer'],[data-testid='stMarkdownContainer'] p,[data-testid='stMarkdownContainer'] li,[data-testid='stMarkdownContainer'] span,[data-testid='stCaptionContainer'],[data-testid='stCaptionContainer'] p,[data-testid='stWidgetLabel'] p,[data-testid='stMetricLabel'] p,[data-testid='stMetricValue']{color:#111827 !important}"
+            ".stApp input,.stApp textarea,.stApp select{color:#111827 !important;caret-color:#111827}"
+            ".stApp button p,.stApp button span{color:#111827 !important}"
+            "</style>", unsafe_allow_html=True)
+        return
     if _theme != "dark":
         return
     _rules = (
+        '.stApp,[data-testid="stAppViewContainer"],'
+        '[data-testid="stMain"],section.main{background:#0e1117 !important}' 
         '.stApp,[data-testid="stAppViewContainer"],'
         '[data-testid="stMain"],section.main{color:#ffffff}'
         '.stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp h5,'
