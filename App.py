@@ -8457,9 +8457,13 @@ def _tl_freshness_label(info, fallback_price=None, now=None):
                    f"{asof_txt} \u00b7 checked {checked}")
 
 
-def _tl_render_freshness(sym, fallback_price=None, is_crypto=False):
+def _tl_render_freshness(sym, fallback_price=None, is_crypto=False, overnight_px=None):
     """Render the freshness caption; any failure degrades to an
     honest STALE line, never a crash and never a fake LIVE."""
+    if overnight_px:
+        st.caption(esc(f"🌙 OVERNIGHT ES-IMPLIED — ${float(overnight_px):.2f} · "
+                       f"board + pivot read this price overnight · context only"))
+        return
     try:
         info = _tl_load_live_price(str(sym).upper(), bool(is_crypto))
     except Exception:
@@ -14218,7 +14222,8 @@ tick(); setInterval(tick, 1000);
         if _hf["caption"]:
             st.caption(esc(_hf["caption"]))
         _tl_render_freshness(SYM, fallback_price=_h_px,
-                             is_crypto=IS_CRYPTO)
+                             is_crypto=IS_CRYPTO,
+                             overnight_px=_h_px if _hf.get("caption") and "ES-implied" in _hf["caption"] else None)
         try:
             _h_rsi = rsi_series([b["close"] for b in _hb])[-1] if _hb else None
         except Exception:
