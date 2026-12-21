@@ -1921,6 +1921,41 @@ def load_overnight(sym="SPY"):
     return out
 
 
+@st.cache_data(ttl=120, show_spinner=False, max_entries=128)
+def load_es_overnight(anchor_close, anchor_date):
+    """ES futures overnight read as a SPY-equivalent price
+    (Alexander, 2026-12-21): SPY extended prints stop at 8 PM and
+    weekends, ES trades nearly around the clock. Implied SPY =
+    anchor SPY close + (ES now - ES at that close) / 10 (his rule:
+    ES pts / 10 = SPY $). Context only -- never a signal, never
+    confirms a pivot/line cross. Returns dict or None."""
+    try:
+        data = _fetch("https://query1.finance.yahoo.com/v8/finance/chart/"
+                      "ES%3DF?interval=15m&range=5d&includePrePost=true")
+        res = data["chart"]["result"][0]
+        ts = res["timestamp"]; q = res["indicators"]["quote"][0]
+        bars = [(datetime.fromtimestamp(t, ET), c)
+                for t, c in zip(ts, q["close"]) if c is not None]
+        if not bars:
+            return None
+        from datetime import date as _d
+        ad = _d.fromisoformat(str(anchor_date))
+        anchor_dt = datetime(ad.year, ad.month, ad.day, 16, 0, tzinfo=ET)
+        at_close = [c for dt, c in bars if dt <= anchor_dt]
+        if not at_close:
+            return None
+        es_anchor = at_close[-1]
+        last_dt, es_now = bars[-1]
+        if last_dt <= anchor_dt:
+            return None
+        move = es_now - es_anchor
+        return {"px": float(anchor_close) + move / 10.0,
+                "es": es_now, "es_anchor": es_anchor,
+                "move_pts": move, "dt": last_dt}
+    except Exception:
+        return None
+
+
 # ---------------- overnight board (2026-11-11) ----------------
 # DISPLAY ONLY — context, never a signal. The board reads the
 # extended-hours tape (the post-market block and the pre-market block as
@@ -2822,7 +2857,7 @@ def _scr_screener():
 # the just-completed session). Framing only: nothing here feeds the
 # pillars engine, the grades, the flip watch or the simulator.
 
-def _header_frame(bar_list, meta_price, ext_bars, now, is_crypto=False, gb=3.0, gg=2.0):
+def _header_frame(bar_list, meta_price, ext_bars, now, is_crypto=False, gb=3.0, gg=2.0, sym="SPY", overnight_es=True):
     """The board header's frame for one moment, as a dict (None when
     there are no regular bars to frame). LIVE mode — a regular session
     is running (overnight_read's own test: weekday, 09:30–16:00 ET,
@@ -2860,11 +2895,29 @@ def _header_frame(bar_list, meta_price, ext_bars, now, is_crypto=False, gb=3.0, 
     pdh, pdl = clean_extremes(line_bars, gb, gg)
     line_close = line_bars[-1]["close"]
     px, px_note = line_close, None
+    _ext_dt = None
     if ext_bars:
         ob = overnight_read(ext_bars, by_date, now, gb, gg)
         if ob and ob["has_bars"]:
             px = ob["last_px"]
+            _ext_dt = ob["last_dt"]
             px_note = f"last extended print {ob['last_dt'].strftime('%-I:%M %p ET')}"
+    # Overnight ES read (Alexander, 2026-12-21): when ES futures have
+    # printed more recently than SPY extended hours (nights/weekends),
+    # the board + Livermore pivot measure against the ES-implied SPY
+    # price. Levels unchanged; context only, confirms nothing.
+    if overnight_es and str(sym).upper() == "SPY" and not is_crypto:
+        try:
+            _es = load_es_overnight(line_close, eval_date.isoformat())
+        except Exception:
+            _es = None
+        if _es and (_ext_dt is None or _es["dt"] > _ext_dt):
+            px = _es["px"]
+            px_note = (f"🌙 overnight ES-implied print "
+                       f"{_es['dt'].strftime('%-I:%M %p ET')} "
+                       f"(ES {_es['es']:,.2f}, {_es['move_pts']:+.1f} pts "
+                       f"from the close, ÷10) — context only, "
+                       f"confirms no cross")
     chg = px - line_close
     pct = (100.0 * chg / line_close) if line_close else 0.0
     a_name, l_name = anchor.strftime("%A"), eval_date.strftime("%A")
@@ -14091,7 +14144,7 @@ if bars:
             _hv = load_vix()
         except Exception:
             pass
-        _hf = _header_frame(_hb, _hm, _hext, datetime.now(ET), IS_CRYPTO, GB, GG)
+        _hf = _header_frame(_hb, _hm, _hext, datetime.now(ET), IS_CRYPTO, GB, GG, sym=SYM, overnight_es=not _BEGINNER)
         if _hf is None:
             _hf = {"mode": "live", "title_date": eval_date, "pdh": PDH, "pdl": PDL,
                    "px": spot, "chg_txt": f"{day_chg:+.2f} vs prior close",
