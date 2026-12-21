@@ -1936,7 +1936,7 @@ def load_overnight(sym="SPY"):
     return out
 
 
-@st.cache_data(ttl=120, show_spinner=False, max_entries=128)
+@st.cache_data(ttl=175, show_spinner=False, max_entries=128)
 def load_es_overnight(anchor_close, anchor_date):
     """ES futures overnight read as a SPY-equivalent price
     (Alexander, 2026-12-21): SPY extended prints stop at 8 PM and
