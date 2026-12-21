@@ -12951,6 +12951,661 @@ def _education():
         for term, definition in GLOSSARY:
             st.markdown(esc(f"**{term}** — {definition}"))
 
+# ---- Stock Analyzer (Alexander, 2026-12-20): ported from the
+# private Desk at his direction. Verdict governed by the line of
+# least resistance + 1/2/3 confirmation (both must agree); exact
+# WAIT level; contract-quality labels (spread warning, just-over-
+# budget stretch, expected move by expiry); SMA-cross context;
+# chart tabs Daily/Weekly/5m/15m, only selected renders/fetches.
+# Full Desk only, inside the member gate. No gap-signal
+# override, no automated side override, existing budget only.
+
+def _tl_pivot_levels(rows, guard=None):
+    """Pivot high/low from the prior 20 completed bars/sessions.
+
+    The latest row is always excluded: on Daily it is today's partial
+    session, on 15m it is the latest/forming bar. ``guard`` (15m only)
+    is the desk's bad-tick thresholds, so a phantom intraday spike
+    cannot poison the intraday box. Returns (top, bottom, count)."""
+    clean = [b for b in (rows or [])
+             if b.get("high") is not None and b.get("low") is not None]
+    if len(clean) < 11:
+        return None
+    prior = clean[-21:-1] if len(clean) > 20 else clean[:-1]
+    if len(prior) < 10:
+        return None
+    if guard:
+        try:
+            top, bottom = clean_extremes(prior, guard[0], guard[1])
+        except Exception:
+            top = max(float(b["high"]) for b in prior)
+            bottom = min(float(b["low"]) for b in prior)
+    else:
+        top = max(float(b["high"]) for b in prior)
+        bottom = min(float(b["low"]) for b in prior)
+    top, bottom = float(top), float(bottom)
+    if top <= bottom:
+        return None
+    return top, bottom, len(prior)
+
+
+def _tl_weekly_bars(daily_bars):
+    """Aggregate daily bars into ISO-week bars (high/low only needed
+    for pivots). Reuses the cached 6mo daily load -- no new fetch.
+    The latest group is the current (partial) week; _tl_pivot_levels
+    excludes it, leaving prior completed weeks."""
+    weeks = {}
+    for b in (daily_bars or []):
+        d = b.get("date")
+        if d is None or b.get("high") is None or b.get("low") is None:
+            continue
+        try:
+            iso = d.isocalendar()
+            key = (iso[0], iso[1])
+        except Exception:
+            continue
+        w = weeks.get(key)
+        if w is None:
+            weeks[key] = {"date": d, "high": float(b["high"]),
+                          "low": float(b["low"])}
+        else:
+            w["high"] = max(w["high"], float(b["high"]))
+            w["low"] = min(w["low"], float(b["low"]))
+            w["date"] = d
+    return [weeks[k] for k in sorted(weeks)]
+
+
+def _analyzer_confirm_state(bars, pivot_hi=None, pivot_lo=None,
+                         pdh=None, pdl=None, now=None):
+    """15m 1/2/3 confirmation rules (Alexander, 2026-12-18). Pure compute
+    on bars already loaded (load_bars/_hb) -- no fetch.
+
+    ENTRY RULES: Candle 1 CLOSES beyond the line of least
+    resistance (15m pivot high/low or PDH/PDL) = CONFIRMED,
+    awaiting hold. Candle 2 must HOLD beyond the line (close
+    beyond) = HOLD CONFIRMED. ENTER on the OPEN of Candle 3.
+    Optimal entry 9:45-11:30 AM ET on a 0DTE option. The signal
+    is good through the entry candle (Candle 3) and EXPIRES at
+    its close -- the two-candle validity: Candle 2 hold + Candle 3
+    entry. A 15m close back through the line INVALIDATES it.
+    FAKEOUT/REVERSAL mirror: Candle 1 pokes through a level then
+    closes back inside (trapped traders); Candle 2 must hold on
+    the reversal side; enter Candle 3 open, same optimal window
+    and 0DTE. Latest event (confirmed or fakeout) wins. Returns
+    a dict; status is one of confirmed / hold_confirmed /
+    entry_window / expired / invalidated / none."""
+    import math as _math
+    now = now or datetime.now(ET)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=ET)
+    done, forming = [], None
+    for b in (bars or []):
+        try:
+            dt = b.get("dt")
+            close = float(b.get("close"))
+            high = float(b.get("high") if b.get("high") is not None else close)
+            low = float(b.get("low") if b.get("low") is not None else close)
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if dt is None:
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ET)
+        if dt + timedelta(minutes=15) <= now:
+            done.append((dt, close, high, low))
+        elif dt <= now:
+            forming = (dt, close, high, low)
+    done.sort(key=lambda r: r[0])
+    # Only recent trading can confirm an entry: last 16 completed
+    # bars (~4 hours). Older crosses are stale, not signals.
+    done = done[-16:]
+    if len(done) < 2:
+        return {"status": "none"}
+    levels = []
+    for side, lvl, name in (("BUY", pivot_hi, "15m pivot high"),
+                            ("BUY", pdh, "PDH"),
+                            ("SELL", pivot_lo, "15m pivot low"),
+                            ("SELL", pdl, "PDL")):
+        try:
+            lvl = float(lvl)
+        except (TypeError, ValueError):
+            continue
+        if lvl > 0:
+            levels.append((side, lvl, name))
+    if not levels:
+        return {"status": "none"}
+
+    def _beyond(side, close, lvl):
+        return close > lvl if side == "BUY" else close < lvl
+
+    def _finish(cand, i, holds):
+        """Apply candle-2 hold / candle-3 entry clock. holds(close)
+        is True when a close is on the trade's side of the line."""
+        confirm_time = cand["confirm_time"]
+        entry_time = confirm_time + timedelta(minutes=15)
+        expires = entry_time + timedelta(minutes=15)
+        cand["entry_time"] = entry_time
+        cand["expires"] = expires
+        _et = entry_time.astimezone(ET)
+        cand["optimal"] = ((9, 45) <= (_et.hour, _et.minute) <= (11, 30))
+        # Invalidation: first later completed close back through
+        # the line, up to and including the entry candle's close.
+        for dt, close, _h, _l in done[i + 1:]:
+            close_time = dt + timedelta(minutes=15)
+            if close_time > expires:
+                break
+            if not holds(close):
+                cand["status"] = "invalidated"
+                cand["invalidated_time"] = close_time
+                return cand
+        if now >= expires:
+            cand["status"] = "expired"
+        elif now < entry_time:
+            # Candle 2 still forming: awaiting its hold close,
+            # unless its completed bar is already in hand (data
+            # ahead of the clock in tests / delayed feeds).
+            cand["status"] = ("hold_confirmed"
+                              if len(done) > i + 1 else "confirmed")
+        elif now == entry_time and not (
+                forming and forming[0] >= entry_time):
+            cand["status"] = "hold_confirmed"
+        else:
+            cand["status"] = "entry_window"
+        if cand["status"] in ("confirmed", "hold_confirmed",
+                              "entry_window"):
+            target = (entry_time if cand["status"] != "entry_window"
+                      else expires)
+            mins = (target - now).total_seconds() / 60.0
+            cand["mins_left"] = max(0, int(_math.ceil(mins)))
+        return cand
+
+    best = None       # latest confirmed/fakeout event
+    for side, lvl, name in levels:
+        for i in range(1, len(done)):
+            prev_close, break_close = done[i - 1][1], done[i][1]
+            if _beyond(side, prev_close, lvl):
+                continue
+            if not _beyond(side, break_close, lvl):
+                continue
+            # Candle 1 = done[i]; its close beyond the line is the
+            # confirmation. Candle 2 must hold, enter Candle 3 open.
+            confirm_time = done[i][0] + timedelta(minutes=15)
+            cand = {"kind": "confirmed", "side": side, "level": lvl,
+                    "level_name": name,
+                    "break_time": confirm_time,
+                    "confirm_time": confirm_time}
+            cand = _finish(cand, i,
+                           lambda c, s=side, l=lvl: _beyond(s, c, l))
+            if best is None or confirm_time > best["confirm_time"]:
+                best = cand
+    # ---- fakeout reversal: poke through, close back inside ----
+    for side, lvl, name in levels:
+        # side BUY = upper level (trap above -> scalp PUTS/SELL);
+        # side SELL = lower level (trap below -> scalp CALLS/BUY).
+        rev = "SELL" if side == "BUY" else "BUY"
+        for i in range(1, len(done)):
+            dt, close, high, low = done[i]
+            prev_close, prev_high, prev_low = done[i - 1][1], done[i - 1][2], done[i - 1][3]
+            if side == "BUY":
+                poked = high > lvl and close <= lvl
+                fresh_trap = prev_close > lvl or prev_high <= lvl
+                extreme = high
+            else:
+                poked = low < lvl and close >= lvl
+                fresh_trap = prev_close < lvl or prev_low >= lvl
+                extreme = low
+            if not (poked and fresh_trap):
+                continue
+            # Candle 1 = trap close back inside. Candle 2 must hold
+            # on the reversal side; enter Candle 3 open.
+            confirm_time = dt + timedelta(minutes=15)
+            cand = {"kind": "fakeout", "side": rev, "level": lvl,
+                    "level_name": name, "extreme": extreme,
+                    "confirm_time": confirm_time}
+            cand = _finish(cand, i,
+                           lambda c, s=side, l=lvl: not _beyond(s, c, l))
+            if best is None or confirm_time >= best["confirm_time"]:
+                best = cand
+    if best is None:
+        return {"status": "none"}
+    return best
+
+
+def _anlz_spread_read(bid, ask):
+    """Pure: bid/ask spread quality. Returns (level, text) where
+    level is ok / wide / very_wide / unknown. Wide = spread over
+    15% of mid (or over $0.20); very wide = over 30% of mid (or
+    over $0.50). You pay the spread entering AND exiting."""
+    try:
+        b, a = float(bid), float(ask)
+    except (TypeError, ValueError):
+        return "unknown", ""
+    if a <= 0 or b < 0 or b > a:
+        return "unknown", ""
+    spread = a - b
+    mid = (a + b) / 2.0
+    pct = (100.0 * spread / mid) if mid > 0 else 0.0
+    if pct > 30.0 or spread > 0.50:
+        return "very_wide", (f"⚠️ **Very wide spread** — bid {money(b)} / "
+                             f"ask {money(a)} ({money(spread)} apart, "
+                             f"{pct:.0f}% of mid). You overpay getting in "
+                             f"and give it back getting out; a limit order "
+                             f"near mid or a more liquid strike protects you.")
+    if pct > 15.0 or spread > 0.20:
+        return "wide", (f"⚠️ **Wide spread** — bid {money(b)} / ask "
+                        f"{money(a)} ({money(spread)} apart, {pct:.0f}% of "
+                        f"mid). Consider a limit order near mid instead "
+                        f"of paying the full ask.")
+    return "ok", (f"Spread check: bid {money(b)} / ask {money(a)} "
+                  f"({money(spread)} apart) — tight enough to trade.")
+
+
+def _anlz_stretch_pick(rows, budget, over_cap=100.0):
+    """Pure: best (most open interest, volume tiebreak) contract
+    whose 1-contract cost is OVER budget but by no more than
+    over_cap dollars. Returns the row or None. Never returns an
+    in-budget row — this is the clearly-labelled stretch only."""
+    try:
+        budget = float(budget)
+    except (TypeError, ValueError):
+        return None
+    cands = []
+    for r in (rows or []):
+        try:
+            ask = float(r.get("Ask") or 0)
+        except (TypeError, ValueError, AttributeError):
+            continue
+        cost = ask * 100.0
+        if ask > 0 and budget < cost <= budget + over_cap:
+            cands.append(r)
+    if not cands:
+        return None
+    return sorted(cands, key=lambda r: (-int(r.get("Open Int") or 0),
+                                        -int(r.get("Volume") or 0)))[0]
+
+
+def _anlz_render_contract_quality(bid, ask, rows, budget, side_letter,
+                                   expiry_label, sym):
+    """Spread warning on the named contract + just-over-budget
+    stretch label. Display only — pick logic untouched."""
+    try:
+        _lvl, _txt = _anlz_spread_read(bid, ask)
+        if _txt:
+            (st.warning if _lvl in ("wide", "very_wide")
+             else st.caption)(esc(_txt))
+        _st = _anlz_stretch_pick(rows, budget)
+        if _st is not None:
+            _ask = float(_st["Ask"])
+            st.caption(esc(
+                f"↗️ **Just over budget (stretch, NOT in budget):** "
+                f"{sym} {expiry_label} {float(_st['Strike']):g}{side_letter} "
+                f"at {money(_ask)} — 1 contract ≈ {money(_ask * 100)}, "
+                f"{money(_ask * 100 - float(budget))} over your "
+                f"{money(float(budget))} budget. Only if you choose to "
+                f"raise the budget; the in-budget picks above stand."))
+    except Exception:
+        pass
+
+
+def _anlz_expected_by_expiry(spot, iv_pct, horizons):
+    """Pure: [(label, ±move)] options-implied 1-sigma move per
+    horizon [(label, dte)]. Empty when inputs unusable."""
+    out = []
+    try:
+        spot, iv = float(spot), float(iv_pct) / 100.0
+    except (TypeError, ValueError):
+        return out
+    if spot <= 0 or iv <= 0:
+        return out
+    for label, dte in (horizons or []):
+        try:
+            out.append((str(label),
+                        spot * iv * math.sqrt(max(int(dte), 1) / 365.0)))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _anlz_render_expected_by_expiry(spot, iv_pct, horizons):
+    try:
+        _rows = _anlz_expected_by_expiry(spot, iv_pct, horizons)
+        if len(_rows) > 1:
+            st.caption(esc("📐 Expected move by expiry: " + " · ".join(
+                f"{_l} ±{money(_m)}" for _l, _m in _rows)
+                + " (1-sigma, from implied volatility — an estimate, "
+                  "not a promise)."))
+    except Exception:
+        pass
+
+
+def _anlz_sma_cross_read(closes):
+    """Pure: 50/200 SMA cross context from daily closes.
+    Returns (state, text); state golden / death / none."""
+    vals = []
+    for c in (closes or []):
+        try:
+            vals.append(float(c))
+        except (TypeError, ValueError):
+            pass
+    if len(vals) < 201:
+        return "none", ""
+    def _sma(v, n):
+        return sum(v[-n:]) / n
+    s50, s200 = _sma(vals, 50), _sma(vals, 200)
+    p50, p200 = _sma(vals[:-1], 50), _sma(vals[:-1], 200)
+    if s50 > s200:
+        fresh = " — crossed up on the latest close" if p50 <= p200 else ""
+        return "golden", (f"✨ **Golden-cross context:** 50-day average "
+                          f"{money(s50)} sits above the 200-day "
+                          f"{money(s200)}{fresh}. Long-term trend context "
+                          f"only — the line still governs entries.")
+    if s50 < s200:
+        fresh = " — crossed down on the latest close" if p50 >= p200 else ""
+        return "death", (f"💀 **Death-cross context:** 50-day average "
+                         f"{money(s50)} sits below the 200-day "
+                         f"{money(s200)}{fresh}. Long-term trend context "
+                         f"only — the line still governs entries.")
+    return "none", ""
+
+
+def _anlz_verdict(gov_up, confirm_status, confirm_side):
+    """Pure verdict mapping on Alexander's spine. BUY only when
+    the governing line's side AND a confirmed/hold/entry-window
+    1/2/3 confirmation agree. Everything else is NO BUY — WAIT.
+    confirm_side is the confirmation engine's BUY (up) / SELL (down)."""
+    confirmed = confirm_status in ("confirmed", "hold_confirmed",
+                                   "entry_window")
+    if gov_up and confirmed and confirm_side == "BUY":
+        return "BUY CALLS"
+    if (not gov_up) and confirmed and confirm_side == "SELL":
+        return "BUY PUTS"
+    return "NO BUY — WAIT"
+
+
+@st.cache_data(ttl=175, show_spinner=False, max_entries=64)
+def _anlz_load_5m(sym):
+    """5-minute bars, regular session, last 5 days. Analyzer-only
+    fetch — loaded solely when its chart tab is selected."""
+    data = _fetch("https://query1.finance.yahoo.com/v8/finance/chart/"
+                  f"{urllib.parse.quote(sym, safe='-._')}"
+                  "?interval=5m&range=5d")
+    res = data["chart"]["result"][0]
+    ts = res.get("timestamp") or []
+    q = res["indicators"]["quote"][0]
+    bars = []
+    for i, t in enumerate(ts):
+        dt = datetime.fromtimestamp(t, ET)
+        if dt.weekday() >= 5 or not (dtime(9, 30) <= dt.time() < dtime(16, 0)):
+            continue
+        if q["close"][i] is None:
+            continue
+        bars.append({"date": dt.date(), "dt": dt, "open": q["open"][i],
+                     "high": q["high"][i], "low": q["low"][i],
+                     "close": q["close"][i],
+                     "volume": q["volume"][i] or 0})
+    return bars
+
+
+def _anlz_render_analyzer(default_sym, default_crypto):
+    """🧭 Stock Analyzer (rebuilt on Alexander's spine): ticker -> verdict governed by the line
+    of least resistance + breach/retest/hold confirmation, exact
+    WAIT level, entry-chart timeframe, binary-event flag, size +
+    best in-budget contract, sell/invalidation level, chart
+    timeframe tabs (only the selected one renders/fetches).
+    No gap-signal override, no automated side override,
+    existing budget.
+    Full Desk only; fetches happen only in this view."""
+    st.subheader("🧭 Stock Analyzer — should I buy right now?")
+    st.caption(esc("Same line rules as the Live Desk: the line of least "
+                   "resistance decides the side, confirmation decides the "
+                   "entry. No confirmation = NO BUY — WAIT, with the exact "
+                   "level to wait for. Education only — you place every "
+                   "order yourself."))
+    _typed = st.text_input("Analyzer ticker", value=str(default_sym),
+                           key="analyzer_sym")
+    sym, kind = resolve_symbol(_typed)
+    if sym is None:
+        st.error(esc(f"Couldn't pull '{_typed}' — check the ticker."))
+        return
+    is_crypto = (kind == "CRYPTOCURRENCY")
+    budget = _budget()
+    try:
+        daily, _meta = _v3_load_daily(sym, "2y")
+    except Exception:
+        daily = []
+    try:
+        bars15, _px = load_bars(sym, is_crypto)
+    except Exception:
+        bars15, _px = [], None
+    spot = None
+    try:
+        spot = float(_px) if _px else None
+    except (TypeError, ValueError):
+        spot = None
+    if spot is None and daily:
+        spot = float(daily[-1]["close"])
+    if not spot or not daily:
+        st.warning(esc(f"{sym} data is not loading right now — try again "
+                       f"in a minute."))
+        return
+    today = datetime.now(ET).date()
+    prior = [b for b in daily if b["date"] < today] or daily[:-1]
+    pdh = float(prior[-1]["high"]) if prior and prior[-1].get("high") else spot
+    pdl = float(prior[-1]["low"]) if prior and prior[-1].get("low") else spot
+    gov = LG_DOWN_KILL if sym == "SPY" else (pdh + pdl) / 2.0
+    gov_up = spot > gov
+    # Pivot levels/states per timeframe (cached loaders only).
+    levels = {}
+    try:
+        _d6, _m6 = _v3_load_daily(sym, "6mo")
+        _dl = _tl_pivot_levels(_d6)
+        if _dl:
+            levels["Daily"] = _dl
+        _wl = _tl_pivot_levels(_tl_weekly_bars(_d6))
+        if _wl:
+            levels["Weekly"] = _wl
+    except Exception:
+        pass
+    _il = _tl_pivot_levels(bars15)
+    if _il:
+        levels["15m"] = _il
+    recent_closes = [b["close"] for b in bars15[-8:]]
+    states = {k: _tl_pivot_state(v[0], v[1], spot, recent_closes)[0]
+              for k, v in levels.items()}
+    # Confirmation: existing 1/2/3 engine on PDH/PDL + 15m pivots.
+    _p15 = levels.get("15m")
+    try:
+        sig = _analyzer_confirm_state(
+            bars15, pivot_hi=_p15[0] if _p15 else None,
+            pivot_lo=_p15[1] if _p15 else None, pdh=pdh, pdl=pdl)
+    except Exception:
+        sig = {"status": "none"}
+    verdict = _anlz_verdict(gov_up, sig.get("status"), sig.get("side"))
+    wait_level = pdh if gov_up else pdl
+    _color = {"BUY CALLS": "#16a34a", "BUY PUTS": "#dc2626"}.get(
+        verdict, "#d97706")
+    st.markdown(
+        f"<div style='border:2px solid {_color};border-radius:12px;"
+        f"padding:12px 14px;margin:8px 0'>"
+        f"<div style='font-size:1.5rem;font-weight:800;color:{_color}'>"
+        f"{verdict}</div>"
+        f"<div>{sym} {money(spot)} · governing line {money(gov)} — "
+        f"line {'UP, calls side' if gov_up else 'DOWN, puts side'} · "
+        f"PDH {money(pdh)} / PDL {money(pdl)}</div></div>",
+        unsafe_allow_html=True)
+    if verdict == "NO BUY — WAIT":
+        st.markdown(esc(
+            f"⏳ **WAIT level: {money(wait_level)}** — no entry until a "
+            f"15-minute candle CLOSES {'above' if gov_up else 'below'} "
+            f"{money(wait_level)}, price retests it, and holds "
+            f"(Candle 1 close beyond, Candle 2 hold, enter Candle 3 "
+            f"open). A poke through is not confirmation."))
+    else:
+        st.markdown(esc(
+            f"✅ Confirmation is live ({sig.get('status', '').replace('_', ' ')}"
+            f" at {money(sig.get('level'))} — {sig.get('level_name', '')}). "
+            f"Entry follows the 1/2/3 clock; a 15m close back through "
+            f"{money(sig.get('level'))} invalidates."))
+    # Entry-chart recommendation: timeframe whose pivot state
+    # agrees with the governing line, Daily first.
+    _agree = "above" if gov_up else "below"
+    _entry_tf = next((k for k in ("Daily", "15m", "Weekly")
+                      if states.get(k) == _agree), "Daily")
+    if levels:
+        st.caption(esc("Pivot read — " + " | ".join(
+            f"{k}: high {money(v[0])} · low {money(v[1])} · "
+            f"{states.get(k, '—').replace('_', ' ')}"
+            for k, v in levels.items())
+            + f". Entry chart: **{_entry_tf}** (pivot state agrees with "
+              f"the line) — context only, the line governs."))
+    # Binary-event flag from the existing calendar data.
+    try:
+        _ev = [(d, lbl) for d, lbl, _src in _tl_upcoming_macro(today)
+               if (d - today).days <= 7]
+        if _ev:
+            st.warning(esc("🛡️ **Binary event inside 7 days:** " + "; ".join(
+                f"{d.strftime('%a %b %-d')} {lbl}" for d, lbl in _ev[:3])
+                + " — hedge first: price a cheap other-side hedge before "
+                  "entering or holding through the print."))
+    except Exception:
+        pass
+    # SMA cross context (no SMA chart exists on the desk; compact
+    # line here instead of a new chart section).
+    _cross_state, _cross_txt = _anlz_sma_cross_read(
+        [b["close"] for b in daily])
+    if _cross_txt:
+        st.caption(esc(_cross_txt))
+    # Size + best in-budget contract on the line's side.
+    side_letter = "C" if gov_up else "P"
+    rows, expiry_label, iv_pct, horizons = [], "", None, []
+    try:
+        if sym == "SPY":
+            _exp = next_friday_expiry(today)
+            expiry_label = _exp.strftime("%b %-d").upper()
+            rows = load_chain(_exp.isoformat(),
+                              "call" if gov_up else "put", spot)
+            iv_pct = float(load_vix())
+            horizons = [(f"by {expiry_label} expiry",
+                         max((_exp - today).days, 1)),
+                        ("by next Friday", max((_exp - today).days, 1) + 7)]
+        else:
+            _chain = _v3_load_options(sym)
+            _exps = (_chain or {}).get("expirationDates") or []
+            if _exps:
+                _today_ts = datetime(today.year, today.month, today.day,
+                                     tzinfo=UTC).timestamp()
+                _exp_ts = next((e for e in _exps
+                                if (e - _today_ts) / 86400 >= 21), _exps[-1])
+                _chain = _v3_load_options(sym, int(_exp_ts)) or _chain
+                _exp_d = datetime.fromtimestamp(int(_exp_ts), UTC).date()
+                expiry_label = _exp_d.strftime("%b %-d").upper()
+                _legs = ((_chain or {}).get("options") or [{}])[0].get(
+                    "calls" if gov_up else "puts") or []
+                for _leg in _legs:
+                    try:
+                        _ask = float(_leg.get("ask") or 0)
+                        _strike = float(_leg.get("strike"))
+                    except (TypeError, ValueError):
+                        continue
+                    if _ask <= 0:
+                        continue
+                    if ((_strike - spot) if gov_up else (spot - _strike)) < 0:
+                        continue
+                    rows.append({"Strike": _strike, "Ask": _ask,
+                                 "Bid": float(_leg.get("bid") or 0),
+                                 "Open Int": int(_leg.get("openInterest") or 0),
+                                 "Volume": int(_leg.get("volume") or 0),
+                                 "IV": float(_leg.get("impliedVolatility") or 0) * 100})
+                horizons = [(f"by {datetime.fromtimestamp(int(e), UTC).date().strftime('%b %-d')} expiry",
+                             max((datetime.fromtimestamp(int(e), UTC).date() - today).days, 1))
+                            for e in _exps[:3]]
+    except Exception:
+        rows = []
+    ranked = sorted([r for r in rows if float(r.get("Ask") or 0) > 0],
+                    key=lambda r: (-int(r.get("Open Int") or 0),
+                                   -int(r.get("Volume") or 0)))
+    fits = [r for r in ranked if float(r["Ask"]) * 100 <= budget]
+    if fits:
+        _best = fits[0]
+        _ask = float(_best["Ask"])
+        _n = int(budget // (_ask * 100))
+        st.markdown(esc(
+            f"⭐ **Best in-budget contract ({'calls' if gov_up else 'puts'}):** "
+            f"{sym} {expiry_label} {float(_best['Strike']):g}{side_letter} "
+            f"at {money(_ask)} — your {money(budget)} budget sizes "
+            f"**{_n} contract{'s' if _n != 1 else ''} ≈ {money(_n * _ask * 100)}**. "
+            f"Sell/invalidation: a close back through the governing line "
+            f"{money(gov)}"
+            + (f" (weekly close for SPY)" if sym == "SPY" else "")
+            + f"; money ladder 2× bank half, 3× bank half the rest, "
+              f"runner rides."))
+        _anlz_render_contract_quality(_best.get("Bid"), _ask, ranked,
+                                        budget, side_letter,
+                                        expiry_label, sym)
+        if iv_pct is None:
+            iv_pct = _best.get("IV") or None
+        if iv_pct:
+            _anlz_render_expected_by_expiry(spot, iv_pct, horizons)
+    elif ranked:
+        st.markdown(esc(
+            f"⭐ No {'call' if gov_up else 'put'} fits your {money(budget)} "
+            f"budget on the {expiry_label} expiry right now — the stretch "
+            f"below is over budget, never presented as in budget."))
+        _anlz_render_contract_quality(ranked[0].get("Bid"),
+                                        ranked[0].get("Ask"), ranked,
+                                        budget, side_letter,
+                                        expiry_label, sym)
+    else:
+        st.caption(esc(f"No listed {'calls' if gov_up else 'puts'} chain "
+                       f"available for {sym} right now — verdict and WAIT "
+                       f"level above still stand."))
+    # Chart timeframe tabs — only the selected timeframe renders
+    # (5m fetches only when chosen).
+    _tf = st.segmented_control(
+        "Analyzer chart timeframe", ["Daily", "Weekly", "5m", "15m"],
+        default=_entry_tf if _entry_tf in ("Daily", "Weekly", "15m")
+        else "Daily", key="analyzer_tf") or "Daily"
+    try:
+        if _tf == "Daily":
+            _rows = daily[-90:]
+            _df = pd.DataFrame({
+                "Close": [float(b["close"]) for b in _rows]},
+                index=[b["date"] for b in _rows])
+            if "Daily" in levels:
+                _df["Upper pivot"] = levels["Daily"][0]
+                _df["Lower pivot"] = levels["Daily"][1]
+            st.line_chart(_df, height=240)
+        elif _tf == "Weekly":
+            _wk = _v3_load_weekly(sym)[0][-52:]
+            _df = pd.DataFrame({
+                "Close": [float(b["close"]) for b in _wk]},
+                index=[b["date"] for b in _wk])
+            if "Weekly" in levels:
+                _df["Upper pivot"] = levels["Weekly"][0]
+                _df["Lower pivot"] = levels["Weekly"][1]
+            st.line_chart(_df, height=240)
+        elif _tf == "5m":
+            _b5 = _anlz_load_5m(sym)
+            _df = pd.DataFrame({
+                "Close": [float(b["close"]) for b in _b5[-78:]]},
+                index=[b["dt"] for b in _b5[-78:]])
+            st.line_chart(_df, height=240)
+        else:
+            _df = pd.DataFrame({
+                "Close": [float(b["close"]) for b in bars15[-104:]]},
+                index=[b["dt"] for b in bars15[-104:]])
+            if "15m" in levels:
+                _df["Upper pivot"] = levels["15m"][0]
+                _df["Lower pivot"] = levels["15m"][1]
+            st.line_chart(_df, height=240)
+        st.caption(esc(f"{_tf} closes"
+                       + (" with pivot high/low" if _tf != "5m" else "")
+                       + " — chart is context; the verdict above follows "
+                         "the line + confirmation."))
+    except Exception:
+        st.caption("Chart unavailable right now — verdict above stands.")
+
+
 # ---- subscription gate (public build): nothing below this line
 # renders or computes for non-payers. Splash above may show first.
 _sub_allowed, _sub_banner = _sub_gate()
@@ -13017,7 +13672,7 @@ _lg_fill_sync_to_browser()
 # ---- view switch (2026-11-07): the Trade Simulator gets
 # its own tab, so its board, banner, chart and buttons sit together
 # as one screen apart from the live desk's long scrolling page.
-_VIEW = st.segmented_control("View", ["📈 Live Desk", "🤖 Ask the Desk", "📚 Education", "💼 Ticker & Positions"],
+_VIEW = st.segmented_control("View", ["📈 Live Desk", "🧭 Stock Analyzer", "🤖 Ask the Desk", "📚 Education", "💼 Ticker & Positions"],
                              default="📈 Live Desk", key="app_view",
                              label_visibility="collapsed")
 # query params seed only; auto-sync removed (rerun cost)
@@ -13057,6 +13712,14 @@ if _VIEW == "📚 Education":
     st.stop()
 if _VIEW == "💼 Ticker & Positions":
     _v3_render_view()
+    st.stop()
+if _VIEW == "🧭 Stock Analyzer":
+    if _BEGINNER:
+        st.caption("🧭 Stock Analyzer is a Full Desk tool — switch to "
+                   "🔥 Full Desk above to open it. Beginner desk keeps "
+                   "the core path only.")
+    else:
+        _anlz_render_analyzer(SYM, IS_CRYPTO)
     st.stop()
 # Speed pass (2026-12-11): warm every desk loader in parallel so
 # the board draws after the slowest single fetch, not the sum.
