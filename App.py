@@ -8629,7 +8629,8 @@ def _tl_pivot_state(top, bottom, px, recent_closes=None):
             "anticipate; money is made by sitting, not trading.")
 
 
-def _tl_pivot_box_html(top, bottom, px, recent_closes=None):
+def _tl_pivot_box_html(top, bottom, px, recent_closes=None,
+                       timeframe="Daily"):
     try:
         top_f, bottom_f, px_f = float(top), float(bottom), float(px)
     except (TypeError, ValueError):
@@ -8676,7 +8677,7 @@ def _tl_pivot_box_html(top, bottom, px, recent_closes=None):
         'padding:10px 12px;margin:6px 0 10px 0;">'
         '<div style="text-align:center;font-weight:800;'
         'white-space:nowrap;">Upper pivot '
-        f'{money(top_f)}</div>'
+        f'({timeframe}) {money(top_f)}</div>'
         '<div style="height:3px;width:100%;background:#16a34a;'
         'border-radius:2px;margin:4px 0 6px 0;"></div>'
         '<div style="position:relative;height:240px;width:100%;">'
@@ -8699,44 +8700,266 @@ def _tl_pivot_box_html(top, bottom, px, recent_closes=None):
         'border-radius:2px;margin:6px 0 4px 0;"></div>'
         '<div style="text-align:center;font-weight:800;'
         'white-space:nowrap;">Lower pivot '
-        f'{money(bottom_f)}</div>'
+        f'({timeframe}) {money(bottom_f)}</div>'
         f'<div style="text-align:center;opacity:0.9;'
         f'font-size:0.85rem;margin-top:4px;">'
         f'{label} · {pos_txt}</div></div>')
 
 
-def _tl_render_pivot_box(sym, spot, recent_closes=None):
-    """Render the Livermore pivot box for the desk symbol. Box =
-    prior 20 completed daily sessions (today's partial bar
-    excluded). Additive -- any failure renders nothing."""
+def _render_scalp_confirm(sym, bars, pivot_hi=None, pivot_lo=None,
+                          pdh=None, pdl=None, gov_up=None):
+    """15m scalp entry card (Alexander, 2026-12-18; ported to
+    public Full Desk 2026-12-20 at his direction): Candle 1
+    closes beyond the line, Candle 2 holds beyond, ENTER on the
+    open of Candle 3. Optimal 9:45-11:30 AM ET, 0DTE. Same for
+    fakeout/reversal. Scalp only, NOT the weekly line signal."""
     try:
-        bars, _meta = _v3_load_daily(str(sym).upper(), "6mo")
-        rows = [b for b in (bars or [])
-                if b.get("high") is not None and b.get("low") is not None]
-        if len(rows) < 11 or spot is None:
+        sig = _analyzer_confirm_state(bars, pivot_hi, pivot_lo, pdh, pdl)
+        _gov = None if gov_up is None else ("CALLS" if gov_up else "PUTS")
+        _tail = ("0DTE · optimal entry 9:45–11:30 AM ET · "
+                 "scalp only · NOT the weekly line signal"
+                 + (f" (weekly: {_gov})" if _gov else ""))
+        # Always-visible entry rules (Alexander, 2026-12-19): the
+        # expired/invalidated card states omitted them and he could
+        # not find the rules. Pure text under the card, every state,
+        # no fetch -- speed safe.
+        _rules = ("⚡ **15m Scalp Entry Rules:** Candle 1 closes "
+                  "beyond line → Candle 2 holds beyond → ENTER open "
+                  "Candle 3 · Optimal 9:45-11:30 AM ET · 0DTE · "
+                  "Fakeout/reversal same rules other way · Close "
+                  "back through = invalid.")
+        status = sig.get("status")
+        if status == "none":
+            _watch = []
+            if pivot_hi:
+                _watch.append(f"15m close above pivot high {float(pivot_hi):.2f}")
+            if pdh:
+                _watch.append(f"above PDH {float(pdh):.2f}")
+            if pivot_lo:
+                _watch.append(f"15m close below pivot low {float(pivot_lo):.2f}")
+            if pdl:
+                _watch.append(f"below PDL {float(pdl):.2f}")
+            st.info(esc(
+                f"⚪ **NO CONFIRMED SIGNAL — {sym} scalp** · "
+                f"Entry rules: Candle 1 closes beyond the line, "
+                f"Candle 2 holds beyond it, ENTER on the open of "
+                f"Candle 3 (0DTE, optimal 9:45–11:30 AM ET); "
+                f"a poke through then close back inside = "
+                f"FAKEOUT/REVERSAL, same rules the other way"
+                + (f" · Watch: {' · '.join(_watch)}" if _watch else "")
+                + f" · {_tail}"))
+            st.markdown(esc(_rules))
             return
-        prior = rows[-21:-1] if len(rows) > 20 else rows[:-1]
-        if len(prior) < 10:
+        side = sig["side"]
+        calls = side == "BUY"
+        _opt = "CALLS" if calls else "PUTS"
+        _lvl = f"{sig['level_name']} {sig['level']:.2f}"
+        _warn = (" · ⚠ against weekly line — small"
+                 if _gov and _opt != _gov else "")
+        _out = (f"Out: 15m close {'below' if calls else 'above'} "
+                f"{sig['level']:.2f}")
+        _conf = sig["confirm_time"].astimezone(ET).strftime("%-I:%M %p")
+        _entry = sig["entry_time"].astimezone(ET).strftime("%-I:%M %p")
+        _exp = sig["expires"].astimezone(ET).strftime("%-I:%M %p")
+        _is_fake = sig.get("kind") == "fakeout"
+        _label = "FAKEOUT/REVERSAL" if _is_fake else f"CONFIRMED {side}"
+        _opt_flag = ("✅ inside optimal 9:45–11:30 AM window"
+                     if sig.get("optimal") else
+                     "⚠ outside optimal 9:45–11:30 AM window")
+        if _is_fake:
+            _trapped = "buyers" if not calls else "sellers"
+            _back = "below" if not calls else "above"
+            _what = (f"🪤 **FAKEOUT/REVERSAL — SCALP {_opt} ({sym})** · "
+                     f"Candle 1 poked through {_lvl} (extreme "
+                     f"{sig.get('extreme', sig['level']):.2f}) then closed "
+                     f"back {_back} it {_conf} ET — {_trapped} trapped")
+            _out += f" (fakeout extreme {sig.get('extreme', sig['level']):.2f})"
+        else:
+            _what = (f"{'🟢' if calls else '🔴'} **CONFIRMED {side} — "
+                     f"SCALP {_opt} ({sym})** · Candle 1 closed beyond "
+                     f"{_lvl} at {_conf} ET")
+        if status == "confirmed":
+            st.warning(esc(
+                f"{_what} · ⏳ Awaiting hold: Candle 2 must hold "
+                f"{'above' if calls else 'below'} {sig['level']:.2f} — "
+                f"if it holds, ENTER {_opt} on the open of Candle 3 "
+                f"at {_entry} ET · {_opt_flag}{_warn} · {_out} · {_tail}"))
+        elif status == "hold_confirmed":
+            (st.success if calls else st.error)(esc(
+                f"{_what} · ✅ HOLD CONFIRMED — Candle 2 held · "
+                f"ENTER {_opt} on the open of Candle 3 at "
+                f"{_entry} ET · {_opt_flag}{_warn} · {_out} · {_tail}"))
+        elif status == "entry_window":
+            (st.success if calls else st.error)(esc(
+                f"{_what} · ✅ HOLD CONFIRMED · 🚪 ENTRY WINDOW OPEN — "
+                f"Candle 3 opened {_entry} ET, enter {_opt} now "
+                f"(window closes {_exp} ET, "
+                f"~{sig.get('mins_left', 0)} min left) · "
+                f"{_opt_flag}{_warn} · {_out} · {_tail}"))
+        elif status == "invalidated":
+            _inv = sig["invalidated_time"].astimezone(ET).strftime("%-I:%M %p")
+            st.warning(esc(
+                f"⚪ **NO CONFIRMED SIGNAL — {sym} scalp** · "
+                f"{_label} through {_lvl} at {_conf} ET "
+                f"INVALIDATED {_inv} ET (15m close back through "
+                f"{sig['level']:.2f} — hold failed) — wait for the "
+                f"next Candle 1 close beyond a line · {_tail}"))
+        else:  # expired
+            st.info(esc(
+                f"⚪ **NO CONFIRMED SIGNAL — {sym} scalp** · "
+                f"Last {_label} through {_lvl} at {_conf} ET "
+                f"EXPIRED {_exp} ET (entry candle closed) — "
+                f"wait for the next Candle 1 close beyond a line · "
+                f"{_tail}"))
+        st.markdown(esc(_rules))
+    except Exception:
+        pass
+
+
+def _tl_render_pivot_box(sym, spot, recent_closes=None,
+                         intraday_bars=None, crypto=False, guard=None,
+                         pdh=None, pdl=None, gov_up=None):
+    """Render the Livermore pivot box with a 15m-scalp / Daily /
+    Weekly timeframe selector (public Full Desk only, Alexander
+    2026-12-20). Original private docstring follows.
+
+    Render the Livermore pivot box with a 15m-scalp / Daily /
+    Weekly timeframe selector (Alexander, 2026-12-18; 15m labeled
+    for scalping the same day). Daily keeps the
+    original box: prior 20 completed sessions. Weekly is prior 20
+    completed weeks aggregated from the same cached 6mo daily bars
+    (current week excluded) -- no new fetch. 15m is the parallel
+    intraday box:
+    prior 20 completed 15-minute bars from the bars the board already
+    loaded (load_bars cache) -- no new fetch on the load path. The
+    choice is session-persisted (mirrored to a non-widget key so it
+    survives a Beginner/Full Desk toggle, when this section is not
+    rendered). Context only -- never overrides the governing line.
+    Additive -- any failure renders nothing."""
+    try:
+        if spot is None:
             return
-        top = max(float(b["high"]) for b in prior)
-        bottom = min(float(b["low"]) for b in prior)
-        html = _tl_pivot_box_html(top, bottom, spot, recent_closes)
-        if html:
-            st.markdown(html, unsafe_allow_html=True)
-            _tl_render_pivot_timers()
-            st.caption(esc("Livermore pivot box (20-session pivots) — "
-                           "upper/lower pivot are the highest high and "
-                           "lowest low of the prior 20 completed "
-                           "sessions. His rules: never anticipate — "
-                           "wait for price to cross a pivot; the cross "
-                           "must hold (a poke that falls back inside "
-                           "is a failed pivot, a danger signal); trade "
-                           "with the line once established, never "
-                           "against it; sit tight between pivots. "
-                           "Role: 20-session context — the governing "
-                           "line (weekly 729.10 on SPY) sets contract "
-                           "direction and this box never overrides it."))
-            _tl_render_freshness(sym, fallback_price=spot)
+        sym = str(sym).upper()
+        levels = {}
+        try:
+            daily_bars, _meta = _v3_load_daily(sym, "6mo")
+            _daily = _tl_pivot_levels(daily_bars)
+            if _daily:
+                levels["Daily"] = _daily
+            _weekly = _tl_pivot_levels(_tl_weekly_bars(daily_bars))
+            if _weekly:
+                levels["Weekly"] = _weekly
+        except Exception:
+            pass
+        rows = None
+        try:
+            rows = intraday_bars
+            if rows is None:
+                rows, _px = load_bars(sym, crypto)
+            _intra = _tl_pivot_levels(rows, guard=guard)
+            if _intra:
+                levels["15m"] = _intra
+        except Exception:
+            pass
+        if not levels:
+            return
+        st.markdown(esc("**Livermore pivot high / low**"))
+        # Display label for the 15m box: it is the scalping timeframe
+        # (Alexander, 2026-12-18). Internal level key stays "15m";
+        # migrate any saved/widget value from the old bare label.
+        _tf_labels = {"15m": "15m · Scalp", "Daily": "Daily",
+                      "Weekly": "Weekly"}
+        _tf_by_label = {v: k for k, v in _tf_labels.items()}
+        if st.session_state.get("pivot_timeframe") == "15m":
+            st.session_state["pivot_timeframe"] = "15m · Scalp"
+        _saved_tf = st.session_state.get("_pivot_timeframe_saved")
+        if _saved_tf == "15m":
+            _saved_tf = "15m · Scalp"
+        _tf_label = st.segmented_control(
+            "Pivot timeframe", ["15m · Scalp", "Daily", "Weekly"],
+            default=_saved_tf if _saved_tf in _tf_by_label else "Daily",
+            key="pivot_timeframe") or "Daily"
+        st.session_state["_pivot_timeframe_saved"] = _tf_label
+        _tf = _tf_by_label.get(_tf_label, "Daily")
+        _words = {"above": "held above", "below": "held below",
+                  "poke_up": "poke above — unconfirmed",
+                  "poke_down": "poke below — unconfirmed",
+                  "failed_up": "failed upper pivot",
+                  "failed_down": "failed lower pivot",
+                  "between": "between pivots"}
+        _parts = []
+        for _name in ("15m", "Daily", "Weekly"):
+            if _name in levels:
+                _t, _b, _n = levels[_name]
+                _state, _label = _tl_pivot_state(
+                    _t, _b, float(spot), recent_closes)
+                _parts.append(
+                    f"{_tf_labels[_name]}: high {money(_t)} · "
+                    f"low {money(_b)} · "
+                    f"{_words.get(_state, _state)}")
+        if _parts:
+            st.caption(esc("Pivot read — " + " | ".join(_parts)))
+        _piv15 = levels.get("15m")
+        _render_scalp_confirm(
+            sym, rows,
+            pivot_hi=_piv15[0] if _piv15 else None,
+            pivot_lo=_piv15[1] if _piv15 else None,
+            pdh=pdh, pdl=pdl, gov_up=gov_up)
+        _chosen = _tf if _tf in levels else next(iter(levels))
+        if _chosen != _tf:
+            st.caption(esc(f"{_tf_labels[_tf]} pivots unavailable "
+                           f"right now — showing "
+                           f"{_tf_labels[_chosen]}."))
+        top, bottom, _count = levels[_chosen]
+        html = _tl_pivot_box_html(top, bottom, spot, recent_closes,
+                                  timeframe=_tf_labels[_chosen])
+        if not html:
+            return
+        st.markdown(html, unsafe_allow_html=True)
+        _tl_render_pivot_timers()
+        if _chosen == "15m":
+            st.caption(esc(
+                "⚡ 15m pivots are for SCALPING — scalping / day / "
+                "swing trades on today's price action, aligned with "
+                "the ⚡ Intraday Scalp Signal. This is NOT the weekly "
+                "line signal and never overrides it. Livermore pivot "
+                "box (15m · Scalp, 20-bar pivots) — upper/lower pivot "
+                "are the highest high and lowest low of the prior 20 "
+                "completed 15-minute bars (latest/forming bar "
+                "excluded). His rules: never anticipate — wait for "
+                "price to cross a pivot; the cross must hold on a 15m "
+                "close (a poke that falls back inside is a failed "
+                "pivot, a danger signal); trade with the scalp line "
+                "once established, never against it; sit tight between "
+                "pivots. Role: intraday scalp context — the governing "
+                "line (weekly 729.10 on SPY) sets contract direction "
+                "for Process trades and this box never overrides it."))
+        elif _chosen == "Weekly":
+            st.caption(esc(
+                "Livermore pivot box (Weekly, 20-week pivots) — "
+                "upper/lower pivot are the highest high and lowest low "
+                "of the prior 20 completed weeks (current week "
+                "excluded). His rules: never anticipate — wait for "
+                "price to cross a pivot; the cross must hold on a "
+                "weekly close (a poke that falls back inside is a "
+                "failed pivot, a danger signal); trade with the line "
+                "once established, never against it; sit tight between "
+                "pivots. Role: weekly context — the governing line "
+                "(weekly 729.10 on SPY) sets contract direction and "
+                "this box never overrides it."))
+        else:
+            st.caption(esc(
+                "Livermore pivot box (Daily, 20-session pivots) — "
+                "upper/lower pivot are the highest high and lowest low "
+                "of the prior 20 completed sessions. His rules: never "
+                "anticipate — wait for price to cross a pivot; the cross "
+                "must hold (a poke that falls back inside is a failed "
+                "pivot, a danger signal); trade with the line once "
+                "established, never against it; sit tight between "
+                "pivots. Role: daily context — the governing line "
+                "(weekly 729.10 on SPY) sets contract direction and "
+                "this box never overrides it."))
+        _tl_render_freshness(sym, fallback_price=spot)
     except Exception:
         pass
 
@@ -13962,7 +14185,11 @@ tick(); setInterval(tick, 1000);
         # signal. One render for SPY and generic tickers alike.
         if not _BEGINNER:
             _tl_render_pivot_box(SYM, _h_px,
-                                 [b.get("close") for b in (_hb or [])][-8:])
+                                 [b.get("close") for b in (_hb or [])][-8:],
+                                 intraday_bars=_hb, crypto=IS_CRYPTO,
+                                 guard=(GB, GG),
+                                 pdh=_h_pdh, pdl=_h_pdl,
+                                 gov_up=_h_px > (LG_DOWN_KILL if IS_SPY else (_h_pdh + _h_pdl) / 2.0))
         _gov_line = LG_DOWN_KILL if IS_SPY else (_h_pdh + _h_pdl) / 2.0
         _gov_up = _h_px > _gov_line
         _gov_name = ("weekly line 729.10" if IS_SPY else
@@ -13970,8 +14197,9 @@ tick(); setInterval(tick, 1000);
         st.caption(esc(f"🧭 **Governing line — {_gov_name}:** price is "
                        f"{'above' if _gov_up else 'at or below'} it, so "
                        f"desk direction is **{'CALLS only' if _gov_up else 'PUTS only'}**. "
-                       f"The intraday PDH/PDL read above, the 20-session "
-                       f"pivot box, Market Phase and the momentum meter "
+                       f"The intraday PDH/PDL read above, the pivot box "
+                       f"(15m · Scalp / Daily / Weekly — 15m is the scalping "
+                       f"timeframe), Market Phase and the momentum meter "
                        f"are context inside that direction — none of "
                        f"them overrides the governing line."))
     _board_header()
