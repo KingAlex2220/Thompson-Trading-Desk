@@ -9032,6 +9032,14 @@ def _tl_render_pivot_box(sym, spot, recent_closes=None,
                 "(weekly 729.10 on SPY) sets contract direction and "
                 "this box never overrides it."))
         _tl_render_freshness(sym, fallback_price=spot)
+        # Manual refresh under the pivot box (Alexander,
+        # 2026-12-22): clears every cached feed (bars, daily
+        # pivots, ES overnight, chains) and reruns so the box
+        # and the whole desk pull the newest available numbers.
+        if st.button("🔄 Refresh data",
+                     key=f"pivot_refresh_{sym}"):
+            st.cache_data.clear()
+            st.rerun()
     except Exception:
         pass
 
