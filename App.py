@@ -8931,6 +8931,13 @@ def _tl_render_pivot_box(sym, spot, recent_closes=None,
             _intra = _tl_pivot_levels(rows, guard=guard)
             if _intra:
                 levels["15m"] = _intra
+            # 15m pivot = PDH/PDL (Alexander, 2026-12-22): the
+            # scalp box and its 1/2/3 triggers run on yesterday's
+            # high/low only, not the prior-20-bar pivot. The
+            # 20-bar levels remain only as a fallback when
+            # PDH/PDL are unavailable.
+            if pdh and pdl and float(pdh) > float(pdl):
+                levels["15m"] = (float(pdh), float(pdl), 1)
         except Exception:
             pass
         if not levels:
@@ -8972,10 +8979,16 @@ def _tl_render_pivot_box(sym, spot, recent_closes=None,
         if _parts:
             st.caption(esc("Pivot read — " + " | ".join(_parts)))
         _piv15 = levels.get("15m")
+        # PDH/PDL-only scalp triggers (Alexander, 2026-12-22):
+        # pass PDH/PDL as the named levels and no separate
+        # 20-bar pivot, so the card watches yesterday's
+        # high/low alone. Fallback keeps the 20-bar pivot
+        # when PDH/PDL are missing.
+        _pdh_mode = bool(pdh and pdl and float(pdh) > float(pdl))
         _render_scalp_confirm(
             sym, rows,
-            pivot_hi=_piv15[0] if _piv15 else None,
-            pivot_lo=_piv15[1] if _piv15 else None,
+            pivot_hi=None if _pdh_mode else (_piv15[0] if _piv15 else None),
+            pivot_lo=None if _pdh_mode else (_piv15[1] if _piv15 else None),
             pdh=pdh, pdl=pdl, gov_up=gov_up)
         _chosen = _tf if _tf in levels else next(iter(levels))
         if _chosen != _tf:
@@ -8995,10 +9008,9 @@ def _tl_render_pivot_box(sym, spot, recent_closes=None,
                 "swing trades on today's price action, aligned with "
                 "the ⚡ Intraday Scalp Signal. This is NOT the weekly "
                 "line signal and never overrides it. Livermore pivot "
-                "box (15m · Scalp, 20-bar pivots) — upper/lower pivot "
-                "are the highest high and lowest low of the prior 20 "
-                "completed 15-minute bars (latest/forming bar "
-                "excluded). His rules: never anticipate — wait for "
+                "box (15m · Scalp, PDH/PDL pivots) — upper pivot is "
+                "yesterday's high (PDH) and lower pivot is "
+                "yesterday's low (PDL). His rules: never anticipate — wait for "
                 "price to cross a pivot; the cross must hold on a 15m "
                 "close (a poke that falls back inside is a failed "
                 "pivot, a danger signal); trade with the scalp line "
