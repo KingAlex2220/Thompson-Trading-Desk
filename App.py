@@ -1036,6 +1036,26 @@ def _member_fetch_all():
     return rows if isinstance(rows, list) else []
 
 
+@st.cache_data(ttl=21600, show_spinner=False)
+def _supabase_activity_ping():
+    """Tiny read so the free-tier Supabase project never goes quiet
+    enough to be paused (7+ days low activity). Cached 6 hours, so
+    ordinary loads pay nothing; the 30-minute keepalive viewing the
+    teaser triggers it. Failures are silent and cached too — the
+    next try comes within 6 hours, far inside the pause window."""
+    if not _sub_configured():
+        return False
+    try:
+        req = urllib.request.Request(
+            _member_url("?select=email&limit=1"),
+            headers=_member_headers(), method="GET")
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            resp.read()
+        return True
+    except Exception:
+        return False
+
+
 def _member_upsert(row):
     row = dict(row)
     row["updated_at"] = datetime.now(ZoneInfo("UTC")).isoformat()
@@ -1672,6 +1692,7 @@ def _sub_gate():
     """Returns (allowed, banner). Renders the teaser itself when the
     visitor is not allowed in; main() just returns in that case.
     The Stripe check runs live on every load — no cached paid flag."""
+    _supabase_activity_ping()
     if _gate_is_admin_session():
         return True, ""
     email = str(st.session_state.get("sub_email") or "").strip().lower()
