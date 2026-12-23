@@ -273,6 +273,11 @@ def _smax_theme_css():
         "border-radius:14px !important;box-shadow:0 0 12px rgba(20,184,166,0.2)}"
         ".stApp [data-testid='stAlert'] p,.stApp [data-testid='stAlert'] div,"
         ".stApp [data-testid='stAlert'] span{color:#f1f5f9 !important}"
+        # Alert inner wrapper carries its own light surface in
+        # light theme (Alexander screenshot 2026-12-23 2:01 PM ET:
+        # white card, white text). Clear every descendant surface.
+        ".stApp [data-testid='stAlert'] *,"
+        ".stApp [data-testid='stAlertContent']{background:transparent !important}"
         "[data-testid='stDataFrame']{border:1px solid rgba(20,184,166,0.55) !important;"
         "border-radius:14px !important;box-shadow:0 0 12px rgba(20,184,166,0.18)}"
         "</style>", unsafe_allow_html=True)
@@ -14427,6 +14432,7 @@ if bars:
         if not IS_CRYPTO:
             try:
                 components.html("""
+<style>html,body{background:#0e1117 !important;margin:0;padding:0}</style>
 <div style="font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#FAFAFA;background:#1B1F27;border:1px solid #2A2E37;border-radius:10px;padding:10px 14px;">
   <div style="font-size:15px;font-weight:600;">⏱️ Session timer <span id="tt-clock" style="float:right;font-size:12px;color:#9AA0AA;font-weight:400;"></span></div>
   <div id="tt-rows" style="font-size:14px;margin-top:6px;line-height:1.75;"></div>
@@ -15520,6 +15526,7 @@ def _live_chart():
     if not IS_CRYPTO:
         try:
             components.html("""
+<style>html,body{background:#0e1117 !important;margin:0;padding:0}</style>
 <div style="font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#FAFAFA;background:#1B1F27;border:1px solid #2A2E37;border-radius:10px;padding:9px 14px;">
   <span style="font-size:15px;">🕯️ <span id="ct-label">Candle closes in</span> <b id="ct-time" style="color:#FFD54F;font-size:17px;">--:--</b></span>
 </div>
