@@ -141,6 +141,41 @@ def _smax_theme_css():
         "background:linear-gradient(100deg,rgba(148,163,184,.14) 40%,rgba(212,175,55,.28) 50%,rgba(148,163,184,.14) 60%);"
         "background-size:200% 100%;animation:smaxshimmer 1.2s infinite}"
         "@keyframes smaxshimmer{0%{background-position:180% 0}100%{background-position:-20% 0}}"
+
+        # Bank-Ladder card language (Alexander, 2026-12-23, from the
+        # launch video): dark navy cards, thin colored border glow,
+        # rounded corners, bold white headers — wherever a card or
+        # section header already exists. Dark by design in both app
+        # themes, so text inside is forced light for contrast.
+        "[data-testid='stMetric']{background:linear-gradient(160deg,#0b1226,#111a33) !important;"
+        "border:1px solid rgba(20,184,166,0.65) !important;border-radius:14px !important;"
+        "box-shadow:0 0 12px rgba(20,184,166,0.25)}"
+        ".stApp [data-testid='stMetricLabel'] p,.stApp [data-testid='stMetricValue'],"
+        ".stApp [data-testid='stMetricDelta']{color:#f8fafc !important}"
+        "[data-testid='stExpander']{background:linear-gradient(160deg,#0b1226,#111a33) !important;"
+        "border:1px solid rgba(249,115,22,0.55) !important;border-radius:14px !important;"
+        "box-shadow:0 0 12px rgba(239,68,68,0.22)}"
+        ".stApp [data-testid='stExpander'] summary,.stApp [data-testid='stExpander'] summary p,"
+        ".stApp [data-testid='stExpander'] summary span{color:#ffffff !important;font-weight:800}"
+        ".stApp [data-testid='stExpanderDetails'] p,.stApp [data-testid='stExpanderDetails'] li,"
+        ".stApp [data-testid='stExpanderDetails'] span{color:#e5e7eb !important}"
+        "[data-testid='stMarkdownContainer']:has(>h2),[data-testid='stMarkdownContainer']:has(>h3){"
+        "background:linear-gradient(160deg,#0b1226,#111a33);border:1px solid rgba(249,115,22,0.65);"
+        "border-radius:14px;padding:10px 14px;margin:8px 0;"
+        "box-shadow:0 0 14px rgba(239,68,68,0.28),inset 0 0 24px rgba(249,115,22,0.07)}"
+        ".stApp [data-testid='stMarkdownContainer']:has(>h2) h2,"
+        ".stApp [data-testid='stMarkdownContainer']:has(>h3) h3{color:#ffffff !important;margin:0 0 6px 0}"
+        ".stApp [data-testid='stMarkdownContainer']:has(>h2) p,"
+        ".stApp [data-testid='stMarkdownContainer']:has(>h3) p,"
+        ".stApp [data-testid='stMarkdownContainer']:has(>h2) li,"
+        ".stApp [data-testid='stMarkdownContainer']:has(>h3) li{color:#e5e7eb !important}"
+        "[data-testid='stAlert']{background:linear-gradient(160deg,#0b1226,#111a33) !important;"
+        "border:1px solid rgba(20,184,166,0.6) !important;border-left:4px solid #f97316 !important;"
+        "border-radius:14px !important;box-shadow:0 0 12px rgba(20,184,166,0.2)}"
+        ".stApp [data-testid='stAlert'] p,.stApp [data-testid='stAlert'] div,"
+        ".stApp [data-testid='stAlert'] span{color:#f1f5f9 !important}"
+        "[data-testid='stDataFrame']{border:1px solid rgba(20,184,166,0.55) !important;"
+        "border-radius:14px !important;box-shadow:0 0 12px rgba(20,184,166,0.18)}"
         "</style>", unsafe_allow_html=True)
 
 _smax_theme_css()
@@ -7540,7 +7575,57 @@ def _render_my_fill_form(spot, up_default=False):
             st.toast("My Fill saved — the meter re-anchors to your contract.", icon="✍️")
         st.caption(esc("Remembered in this browser only (localStorage) — it loads back next time you open the app here; nothing is stored server-side. The app cannot see your broker fills; this is the trade you tell it."))
 
+def _render_bank_ladder_card():
+    """Visual Bank Ladder card, styled like the launch video frame:
+    dark navy card, red/orange border glow, three contract-count rows,
+    ascending step graphic. Pure display — no fetches, no logic."""
+    _row = ('display:flex;gap:8px;align-items:flex-start;padding:7px 10px;'
+            'border-radius:8px;background:rgba(255,255,255,0.04);'
+            'border:1px solid rgba(255,255,255,0.07);margin-top:6px;'
+            'font-size:0.92rem;line-height:1.35;color:#e5e7eb;')
+    _pill = ('display:inline-block;padding:0 7px;border-radius:999px;'
+             'font-weight:800;font-size:0.82rem;white-space:nowrap;')
+    _step = ('flex:1;text-align:center;min-width:0;')
+    st.markdown(
+        '<div style="width:100%;box-sizing:border-box;border-radius:14px;'
+        'padding:12px 14px;margin:6px 0;background:linear-gradient(160deg,#0b1226,#111a33);'
+        'border:1px solid rgba(249,115,22,0.75);'
+        'box-shadow:0 0 14px rgba(239,68,68,0.35),inset 0 0 24px rgba(249,115,22,0.08);">'
+        # header
+        '<div style="display:flex;justify-content:space-between;align-items:center;">'
+        '<div style="font-weight:900;font-size:1.15rem;color:#ffffff;">🎯 Take Profit</div>'
+        '<div style="color:#22c55e;font-weight:900;">↗ 🎯</div></div>'
+        # inner panel
+        '<div style="margin-top:8px;border-radius:10px;padding:10px 12px;'
+        'background:rgba(2,6,23,0.55);border:1px solid rgba(255,255,255,0.08);">'
+        '<div style="font-weight:800;color:#f8fafc;">Bank Ladder</div>'
+        f'<div style="{_row}"><span>💵</span><span><b>1 contract:</b> '
+        '<span style="color:#4ade80;font-weight:800;">Sell all at +80–100%</span></span></div>'
+        f'<div style="{_row}"><span>💵</span><span><b>2 contracts:</b> Sell 1 at +50%, '
+        f'sell the other at <span style="{_pill}background:#0d9488;color:#ffffff;">+100%</span></span></div>'
+        f'<div style="{_row}"><span>💵</span><span><b>3 or more contracts:</b> '
+        'Sell half at +50%, half of what\'s left at +100%, let one runner ride.</span></div>'
+        # ascending steps graphic
+        '<div style="display:flex;align-items:flex-end;gap:6px;margin-top:14px;">'
+        f'<div style="{_step}"><div style="color:#a78bfa;font-weight:900;">↓</div>'
+        '<div style="height:16px;border:2px solid #8b5cf6;border-bottom:none;border-radius:4px 4px 0 0;"></div>'
+        f'<span style="{_pill}background:#7c3aed;color:#ffffff;margin-top:4px;">+50%</span></div>'
+        f'<div style="{_step}"><div style="color:#2dd4bf;font-weight:900;">↓</div>'
+        '<div style="height:30px;border:2px solid #14b8a6;border-bottom:none;border-radius:4px 4px 0 0;"></div>'
+        f'<span style="{_pill}background:#0d9488;color:#ffffff;margin-top:4px;">+100%</span></div>'
+        f'<div style="{_step}"><div style="color:#fb923c;font-weight:900;">↓</div>'
+        '<div style="height:44px;border:2px solid #f97316;border-bottom:none;border-radius:4px 4px 0 0;'
+        'background:repeating-linear-gradient(0deg,transparent,transparent 9px,rgba(249,115,22,0.55) 9px,rgba(249,115,22,0.55) 11px);"></div>'
+        f'<span style="{_pill}background:#ea580c;color:#ffffff;margin-top:4px;">runner</span></div>'
+        '</div></div>'
+        # footer
+        '<div style="margin-top:10px;font-weight:800;color:#fb923c;">'
+        'Take Profit — bank at +50% and +100%, let the runner ride.</div>'
+        '</div>', unsafe_allow_html=True)
+
+
 def _tp_render_meter(sym, example_premium=None, example_label=""):
+    _render_bank_ladder_card()
     try:
         entry = None; mark = None; label = ""; armed = False; mark_note = ""; contracts = None
         _ss = st.session_state
@@ -7589,7 +7674,8 @@ def _tp_render_meter(sym, example_premium=None, example_label=""):
         if not armed:
             if example_premium is None or float(example_premium) <= 0:
                 st.markdown(
-                    '<div style="border:1px solid rgba(128,128,128,0.45);border-radius:10px;'
+                    '<div style="border:1px solid rgba(249,115,22,0.75);border-radius:14px;color:#e5e7eb;'
+                    'background:linear-gradient(160deg,#0b1226,#111a33);box-shadow:0 0 14px rgba(239,68,68,0.35);'
                     'padding:10px 14px;margin:6px 0;">'
                     '<div style="font-weight:800;">💵 Take Profit meter</div>'
                     '<div style="opacity:0.85;font-size:0.9rem;">Enter your fill (My Fill) or add a '
@@ -7639,8 +7725,9 @@ def _tp_render_meter(sym, example_premium=None, example_label=""):
         st.markdown(
             '<style>@keyframes tppulse{0%,100%{box-shadow:0 0 6px rgba(34,197,94,0.5);}'
             '50%{box-shadow:0 0 26px rgba(34,197,94,1);}}</style>'
-            '<div style="width:100%;box-sizing:border-box;border:1px solid rgba(128,128,128,0.45);'
-            f'border-radius:10px;padding:10px 14px;margin:6px 0;{_pulse}">'
+            '<div style="width:100%;box-sizing:border-box;border:1px solid rgba(249,115,22,0.75);color:#e5e7eb;'
+            'background:linear-gradient(160deg,#0b1226,#111a33);'
+            f'border-radius:14px;padding:10px 14px;margin:6px 0;{_pulse}">'
             '<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;">'
             '<div style="min-width:0;">'
             '<div style="font-weight:800;font-size:1.05rem;">💵 Take Profit meter</div>'
@@ -8980,7 +9067,11 @@ def _tl_render_pivot_box(sym, spot, recent_closes=None,
             pass
         if not levels:
             return
-        st.markdown(esc("**Livermore pivot high / low**"))
+        st.markdown('<div style="border-radius:14px;padding:10px 14px;margin:6px 0;'
+                    'background:linear-gradient(160deg,#0b1226,#111a33);'
+                    'border:1px solid rgba(20,184,166,0.65);box-shadow:0 0 12px rgba(20,184,166,0.25);'
+                    'color:#ffffff;font-weight:900;font-size:1.05rem;">🧭 Livermore pivot high / low</div>',
+                    unsafe_allow_html=True)
         # Display label for the 15m box: it is the scalping timeframe
         # (Alexander, 2026-12-18). Internal level key stays "15m";
         # migrate any saved/widget value from the old bare label.
@@ -14553,7 +14644,9 @@ tick(); setInterval(tick, 1000);
                 st.markdown(
                     '<style>@keyframes bearpulse{0%,100%{box-shadow:0 0 8px rgba(220,38,38,0.55);}50%{box-shadow:0 0 30px rgba(220,38,38,1);}}'
                     '@keyframes bullpulse{0%,100%{box-shadow:0 0 8px rgba(22,163,74,0.55);}50%{box-shadow:0 0 30px rgba(22,163,74,1);}}</style>'
-                    '<div style="width:100%;box-sizing:border-box;margin:2px 0 2px 0;">'
+                    '<div style="width:100%;box-sizing:border-box;margin:6px 0;padding:12px 14px;border-radius:14px;'
+                    'background:linear-gradient(160deg,#0b1226,#111a33);border:1px solid rgba(249,115,22,0.65);'
+                    'box-shadow:0 0 14px rgba(239,68,68,0.28);color:#e5e7eb;">'
                     '<div style="display:flex;justify-content:space-between;align-items:flex-end;">'
                     f'<img src="data:image/webp;base64,{_BEAR_B64}" style="height:{_bear_h}px;width:{_bear_h}px;border-radius:12px;{"animation:bearpulse 1.6s ease-in-out infinite;" if _dom == "PUT" else "opacity:0.75;"}"/>'
                     f'<img src="data:image/webp;base64,{_BULL_B64}" style="height:{_bull_h}px;width:{_bull_h}px;border-radius:12px;{"animation:bullpulse 1.6s ease-in-out infinite;" if _dom == "CALL" else "opacity:0.75;"}"/>'
@@ -14563,7 +14656,7 @@ tick(); setInterval(tick, 1000);
                     f'<span style="color:#dc2626;font-weight:{"800" if _dom == "PUT" else "600"};">{_red_lbl}</span>'
                     f'<span style="color:#16a34a;font-weight:{"800" if _dom == "CALL" else "600"};text-align:right;">{_grn_lbl}</span>'
                     '</div>'
-                    '<div style="text-align:center;font-weight:800;font-size:1.0rem;'
+                    '<div style="text-align:center;font-weight:800;font-size:1.0rem;color:#f8fafc;'
                     f'letter-spacing:0.04em;margin-top:2px;">{_prevail} · '
                     f'<span style="color:{_bsh_color};font-size:1.25rem;">{_bsh}</span></div>'
                     '<div style="display:flex;width:100%;height:34px;border-radius:8px;'
@@ -14660,6 +14753,13 @@ tick(); setInterval(tick, 1000);
         _align = ("phase and governing line agree" if _phase_up is not None and _phase_up == _line_up
                   else f"phase leans against the governing line — advisory only, tiers stay {'CALLS' if _line_up else 'PUTS'}" if _phase_up is not None
                   else "phase has no lean — the governing line decides")
+        st.markdown(
+            '<div style="border-radius:14px;padding:10px 14px;margin:6px 0;'
+            'background:linear-gradient(160deg,#0b1226,#111a33);'
+            'border:1px solid rgba(20,184,166,0.65);box-shadow:0 0 12px rgba(20,184,166,0.25);">'
+            '<div style="color:#ffffff;font-weight:900;font-size:1.05rem;">💵 Budget Tiers</div>'
+            '<div style="color:#22d3ee;font-weight:800;">Pick the contract that fits your budget.</div></div>',
+            unsafe_allow_html=True)
         st.markdown(esc(f"**💵 Liquidity picks by budget — {'CALLS' if _tier_up else 'PUTS'}** · phase: {_phase_name or '—'} · governing weekly line 729.10: {'UP — CALLS only' if _line_up else 'DOWN — PUTS only'} · {_align} · best first"))
         st.dataframe(pd.DataFrame(_tier_rows), hide_index=True, width="stretch")
         st.caption(esc(f"🔄 Primary signal re-prices every 60 seconds · last tick {datetime.now(ET).strftime('%-I:%M:%S %p ET')} · the full Long Game card — tiers, ladder, pyramid gate, kill line — is below."))
@@ -14780,7 +14880,9 @@ tick(); setInterval(tick, 1000);
                     st.markdown(
                         '<style>@keyframes bearpulse{0%,100%{box-shadow:0 0 8px rgba(220,38,38,0.55);}50%{box-shadow:0 0 30px rgba(220,38,38,1);}}'
                         '@keyframes bullpulse{0%,100%{box-shadow:0 0 8px rgba(22,163,74,0.55);}50%{box-shadow:0 0 30px rgba(22,163,74,1);}}</style>'
-                        '<div style="width:100%;box-sizing:border-box;margin:2px 0 2px 0;">'
+                        '<div style="width:100%;box-sizing:border-box;margin:6px 0;padding:12px 14px;border-radius:14px;'
+                    'background:linear-gradient(160deg,#0b1226,#111a33);border:1px solid rgba(249,115,22,0.65);'
+                    'box-shadow:0 0 14px rgba(239,68,68,0.28);color:#e5e7eb;">'
                         '<div style="display:flex;justify-content:space-between;align-items:flex-end;">'
                         f'<img src="data:image/webp;base64,{_BEAR_B64}" style="height:{_bear_h}px;width:{_bear_h}px;border-radius:12px;{"animation:bearpulse 1.6s ease-in-out infinite;" if _dom == "PUT" else "opacity:0.75;"}"/>'
                         f'<img src="data:image/webp;base64,{_BULL_B64}" style="height:{_bull_h}px;width:{_bull_h}px;border-radius:12px;{"animation:bullpulse 1.6s ease-in-out infinite;" if _dom == "CALL" else "opacity:0.75;"}"/>'
@@ -14790,7 +14892,7 @@ tick(); setInterval(tick, 1000);
                         f'<span style="color:#dc2626;font-weight:{"800" if _dom == "PUT" else "600"};">{_red_lbl}</span>'
                         f'<span style="color:#16a34a;font-weight:{"800" if _dom == "CALL" else "600"};text-align:right;">{_grn_lbl}</span>'
                         '</div>'
-                        '<div style="text-align:center;font-weight:800;font-size:1.0rem;'
+                        '<div style="text-align:center;font-weight:800;font-size:1.0rem;color:#f8fafc;'
                         f'letter-spacing:0.04em;margin-top:2px;">{_prevail} · '
                         f'<span style="color:{_bsh_color};font-size:1.25rem;">{_bsh}</span></div>'
                         '<div style="display:flex;width:100%;height:34px;border-radius:8px;'
@@ -14878,6 +14980,13 @@ tick(); setInterval(tick, 1000);
                                          "Pick": "nothing fits", "Ask": "—",
                                          "Contracts": "—", "Cost": "—",
                                          "Open interest": "—"})
+            st.markdown(
+                '<div style="border-radius:14px;padding:10px 14px;margin:6px 0;'
+                'background:linear-gradient(160deg,#0b1226,#111a33);'
+                'border:1px solid rgba(20,184,166,0.65);box-shadow:0 0 12px rgba(20,184,166,0.25);">'
+                '<div style="color:#ffffff;font-weight:900;font-size:1.05rem;">💵 Budget Tiers</div>'
+                '<div style="color:#22d3ee;font-weight:800;">Pick the contract that fits your budget.</div></div>',
+                unsafe_allow_html=True)
             st.markdown(esc(f"**💵 Liquidity picks by budget — {'CALLS' if _up_g else 'PUTS'}** · phase: {_phase_name or '—'} (advisory) · governing line (PDH/PDL midpoint {_gov_g:.2f}): {'UP — CALLS only' if _up_g else 'DOWN — PUTS only'} · best first"))
             st.dataframe(pd.DataFrame(_tier_rows_g), hide_index=True, width="stretch")
             st.caption(esc(f"🔄 Re-prices every 60 seconds · last tick {datetime.now(ET).strftime('%-I:%M:%S %p ET')}"))
