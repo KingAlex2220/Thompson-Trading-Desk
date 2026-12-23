@@ -99,6 +99,15 @@ def _tl_render_dark_mode_legibility():
         'border:1px solid rgba(249,115,22,0.55) !important}'
         '.stButton>button p,.stButton>button span,'
         '.stDownloadButton>button p{color:#ffffff !important}'
+        # Link buttons are <a>, not <button>: subscribe/Manage
+        # billing rendered blank white pills (keepalive 2026-12-23
+        # 1:42 PM ET) because no rule darkened their surface.
+        '[data-testid="stLinkButton"]>a,.stLinkButton>a{'
+        'background:linear-gradient(160deg,#0b1226,#111a33) !important;'
+        'color:#ffffff !important;text-decoration:none !important;'
+        'border:1px solid rgba(249,115,22,0.55) !important}'
+        '[data-testid="stLinkButton"]>a *,'
+        '.stLinkButton>a *{color:#ffffff !important}'
         '[data-testid="stRadio"] label{'
         'background:linear-gradient(160deg,#0b1226,#111a33) !important;'
         'border:1px solid rgba(148,163,184,0.45) !important;'
