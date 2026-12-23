@@ -238,7 +238,7 @@ def _smax_journal_template():
     return ("THE THOMPSON TRADING DESK — TRADE JOURNAL\n"
             "Date: ____  Contract: ____  Entry: $____ x __ contracts\n"
             "Line: UP / DOWN   Trigger I waited for: ____\n"
-            "2x exit: $____   3x exit: $____   Line-change exit: ____\n"
+            "Bank exits: +50% $____   +100% $____   (1 contract: all at +80–100% $____)   Line-change exit: ____\n"
             "Result: $____   Did I follow the 5 Steps? Y / N\n"
             "One lesson: ____\n")
 
@@ -311,7 +311,7 @@ def _smax_contract_dialog(sym, budget):
         "- **Expiry:** the day it stops existing.\n"
         f"- **Premium × 100** = cash cost of one contract, and a buyer's max loss. "
         f"Your budget box is set to ${float(budget):,.0f}.\n"
-        "- **2× / 3× ladder:** bank half at 2×, half the remainder at 3×, runner rides.\n"
+        "- **Bank ladder:** 1 contract sell all at +80–100%; 2+ contracts sell half at +50%, half of what's left at +100%, runner rides.\n"
         "- **Exit:** if the line of least resistance changes, the thesis is over.\n\n"
         "Education only — not financial advice. You place every order yourself."))
 
@@ -463,7 +463,7 @@ def _smax_ask_answer(q, sym, spot, pdh, pdl, gov, budget, private):
     if _smax_has(_q, "guarantee", "guaranteed", "profit", "rich", "win"):
         return ("No guarantees here — anyone promising profits is selling "
                 "something. This desk teaches a repeatable Process: line, "
-                "budget-fit contract, trigger, 2×/3× ladder, exit if the "
+                "budget-fit contract, trigger, bank ladder (+50% / +100%), exit if the "
                 "line changes, journal. Losses are part of it; size so one "
                 "trade can't hurt you.")
     # --- PDH/PDL / range ---
@@ -486,8 +486,8 @@ def _smax_ask_answer(q, sym, spot, pdh, pdl, gov, budget, private):
         return ("The Long Game is the slower swing: 28–32 days to expiry, "
                 "strike about 40 points out in the line's direction by "
                 "default (40/50/60 tiers on the desk), liquidity pick first. "
-                "Same ladder — bank half at 2×, half the remainder at 3×, "
-                "runner rides — and a weekly close back across the line "
+                "Same ladder — 1 contract sell all at +80–100%; 2+ sell half "
+                "at +50%, half of what's left at +100%, runner rides — and a weekly close back across the line "
                 "stops adds and arms the exit. Never plan to hold to expiry.")
     # --- calendar / events / hedge ---
     if _smax_has(_q, "calendar", "event", "events", "news", "cpi", "fomc",
@@ -502,8 +502,8 @@ def _smax_ask_answer(q, sym, spot, pdh, pdl, gov, budget, private):
         return (f"For a buyer, max loss on one contract is premium × 100 — "
                 f"that's the cash you paid, it can't go below zero. Your "
                 f"budget box is ${float(budget):,.0f}: size so losing all of "
-                f"it is survivable, never average down, and let the 2× bank "
-                f"return your stake when it pays.")
+                f"it is survivable, never average down, and bank on the "
+                f"ladder (+50% / +100%) when it pays.")
     if _smax_has(_q, "budget", "contract", "contracts", "afford", "cost",
                  "size", "sizing", "strike", "expiry", "expiration"):
         return (f"Your budget box is ${float(budget):,.0f}. The exact contract "
@@ -523,19 +523,20 @@ def _smax_ask_answer(q, sym, spot, pdh, pdl, gov, budget, private):
     # --- exit / ladder ---
     if _smax_has(_q, "exit", "sell", "ladder", "runner", "2x", "3x", "2×", "3×") \
             or "take profit" in _q or "scale out" in _q:
-        return ("Scale out as it pays you: at 2× your premium bank half "
-                "(stake back), at 3× bank half of what's left, let the "
-                "runner ride for the big move. Exit the thesis if the line "
-                "of least resistance changes (weekly close back across it). "
-                "One contract? The Take Profit meter says YOUR CALL with the "
-                "whole-contract math instead of 'bank half'.")
+        return ("Bank as it pays you: 1 contract — sell it all at "
+                "+80–100%. 2 contracts — sell 1 at +50%, the other at "
+                "+100%. 3+ — sell half at +50%, half of what's left at "
+                "+100%, let the runner ride for the big move. Exit the "
+                "thesis if the line of least resistance changes (weekly "
+                "close back across it). The Take Profit meter shows your "
+                "marks in plain words.")
     # --- My Fill / position ---
     if "my fill" in _q or _smax_has(_q, "fill", "position", "positions", "holding"):
         return ("My Fill anchors the Take Profit meter to YOUR contract: "
                 "enter side, strike, expiry, entry premium and contracts, "
                 "then tap Save My Fill. It's browser-saved on this device "
                 "only — clearing site data wipes it. The meter then shows "
-                "your multiple and the 2×/3× action in plain words.")
+                "your multiple and the bank-ladder action in plain words.")
     # --- journal ---
     if _smax_has(_q, "journal", "log", "record", "notes"):
         return ("Write it down same day, every trade: contract, entry, why "
@@ -571,7 +572,7 @@ def _smax_ask_answer(q, sym, spot, pdh, pdl, gov, budget, private):
     if _smax_has(_q, "process", "steps", "step", "system", "rules", "how"):
         return ("The Process, one breath: find the line of least resistance "
                 "→ pick the contract that fits your budget → enter on the "
-                "trigger → scale out at 2× and 3×, runner rides → exit if "
+                "trigger → bank at +50% and +100%, runner rides → exit if "
                 "the line changes → write it down. The 🪜 5 Steps card on "
                 "the Live Desk shows today's version of each step.")
     # --- fallback: menu, not a repeated snapshot ---
@@ -610,7 +611,7 @@ def _smax_premium_preview(private):
                 "natural rally looks like — it doesn't change your thesis "
                 "until the weekly close reclaims the line. Your exit was "
                 "decided before entry: weekly close across the line, or "
-                "the ladder pays you at 2×/3×. Nervous isn't a signal; "
+                "the ladder pays you at +50% / +100%. Nervous isn't a signal; "
                 "the line is. If size is what's scaring you, that's a "
                 "sizing lesson for the journal, not a mid-trade decision. "
                 "Want me to draft that journal entry with you?"))
@@ -1414,7 +1415,7 @@ def _gate_render_start_here():
         st.code(
             "Date: ____  Contract: ____  Entry: $____ x __ contracts\n"
             "Line: UP / DOWN   Trigger I waited for: ____\n"
-            "2x exit: $____   3x exit: $____   Line-change exit: ____\n"
+            "Bank exits: +50% $____   +100% $____   (1 contract: all at +80–100% $____)   Line-change exit: ____\n"
             "Result: $____   Did I follow the 5 Steps? Y / N\n"
             "One lesson: ____", language=None)
         with st.form("smax_journal_form"):
@@ -1657,7 +1658,7 @@ def _sub_render_teaser(lock_message=""):
     st.markdown(esc(
         "**Find the line of least resistance → pick the contract "
         "that fits your budget → enter on the trigger → scale out "
-        "at 2× and 3×, let the runner ride → exit if the line of "
+        "at +50% and +100%, let the runner ride → exit if the line of "
         "least resistance changes → write it down.**"))
     st.markdown(
         "- ⭐ **Liquidity pick** — the contract on your side of the "
@@ -3686,7 +3687,7 @@ def _scalp_n(n):
     """Scalp overlay slice size (approved "as designed"
     2026-11-07): about a third of the contracts held at entry, at
     least 1 \u2014 and a 1-contract position has NO scalp: it can't be
-    split, so its first bank stays the +75-100% zone."""
+    split, so it sells all at +80–100% on the bank ladder."""
     if not n or n < 2:
         return 0
     return max(1, round(n / 3))
@@ -3773,8 +3774,8 @@ def _sim_banner(pos, v, mark=None, invalidated=False, target_hit=False, shelf_hi
     a position that does not exist.
 
     HOLDING: the states are computed from the ACTUAL paper position —
-    the real fill premium and remaining count — with sell-half prices at
-    1.75x / 2.0x of that actual entry, against the trade's original
+    the real fill premium and remaining count — with bank prices on
+    the ladder (+50% / +100% for 2+; +80–100% sell-all for 1), against the trade's original
     trigger line (invalidation) and target line. One overlay sits
     between the zone and HOLD: the SCALP \u2014 when a precomputed
     scalp=(k, price) is passed (a fast +40% pop inside the first
@@ -3792,7 +3793,7 @@ def _sim_banner(pos, v, mark=None, invalidated=False, target_hit=False, shelf_hi
                 "so you hold nothing and there is nothing to sell. Your next chance is the next fresh BUY NOW.")
     entry = pos["entry"]
     n = pos["n"]
-    lo = round(entry * 1.75, 2)
+    lo = round(entry * (1.80 if n == 1 else 1.50), 2)
     hi = round(entry * 2.00, 2)
     base = f"{pos['label']} × {n} — in at ${entry:.2f} each (your actual paper fill)"
     now = f", now about ${mark:.2f}" if mark is not None else ""
@@ -3811,19 +3812,22 @@ def _sim_banner(pos, v, mark=None, invalidated=False, target_hit=False, shelf_hi
         return ("SELL NOW", "🔴 SELL NOW",
                 f"{base}{now}. It is Friday afternoon — everything is sold before the close. Nothing sleeps over the weekend.")
     if mark is not None and entry and mark >= lo:
+        if n == 1:
+            return ("SELL HALF NOW", "🔴 SELL ALL NOW",
+                    f"{base}{now} — that is your +80–100% zone (${lo:.2f}–${hi:.2f}) on YOUR entry. One contract: sell it all with the paper button below and collect the win.")
         return ("SELL HALF NOW", "🔴 SELL HALF NOW",
-                f"{base}{now} — that is your sell-half zone (${lo:.2f}–${hi:.2f}), +75–100% on YOUR entry. Sell half with the paper button below and let the rest ride.")
+                f"{base}{now} — that is your +50% bank (${lo:.2f}) on YOUR entry. Sell half with the paper button below; half of what's left banks at +100% (${hi:.2f}), runner rides.")
     if scalp is not None:
         _k, _spx = scalp
         return ("SCALP", f"🔴 SCALP — SELL {_k} NOW (fast pop bank)",
-                f"{base}{now} — a fast +40% pop inside the first two candles (scalp price ${_spx:.2f}). Sell {_k} with the paper button below to bank the pop; the other {n - _k} keep riding the plan (sell-half zone ${lo:.2f}–${hi:.2f}).")
+                f"{base}{now} — a fast +40% pop inside the first two candles (scalp price ${_spx:.2f}). Sell {_k} with the paper button below to bank the pop; the other {n - _k} keep riding the plan (bank half at +50% ${lo:.2f}, half of what's left at +100% ${hi:.2f}).")
     _tgt = f", sell the rest at the {pos['target']:.2f} target line" if pos.get("target") is not None else ", and bank as price travels toward Friday"
     _shf = ""
     if pos.get("opp_line") is not None and not pos.get("capitulation") and ((pos["is_call"] and pos["opp_line"] > pos["level"]) or (not pos["is_call"] and pos["opp_line"] < pos["level"])):
         _onm = pos.get("opp_name") or ("yesterday's high (PDH)" if pos["is_call"] else "yesterday's low (PDL)")
         _shf = f" If price runs to {_onm} {pos['opp_line']:.2f} and stalls there, bank what is left at the shelf."
     return ("HOLD", "🟡 HOLD",
-            f"{base}{now}. Your sell prices: sell half at ${lo:.2f}–${hi:.2f}{_tgt}, and sell all if a candle closes a full point back through {pos['level']:.2f} (past {_inv_lvl:.2f}).{_shf}")
+            f"{base}{now}. Your sell prices: " + (f"sell all at ${lo:.2f}–${hi:.2f} (+80–100%)" if n == 1 else f"bank half at ${lo:.2f} (+50%), half of what's left at ${hi:.2f} (+100%), runner rides") + f"{_tgt}, and sell all if a candle closes a full point back through {pos['level']:.2f} (past {_inv_lvl:.2f}).{_shf}")
 
 
 def _sim_grace(trig, spot, vix):
@@ -3953,15 +3957,15 @@ def _sim_grade(sim):
         out.append("🌙 A reversal position rode overnight — by design: reversal trades are the system's holds; breakout and retest trades never ride.")
 
     if f.get("banked_in_zone"):
-        out.append("✅ You banked half inside the sell-half zone — the trade paid you back, by the book.")
+        out.append("✅ You banked inside the bank zone — the trade paid you back, by the book.")
     if f.get("banked_early"):
-        out.append("⚠️ You sold half before the sell-half zone — banking early leaves the system's best prices on the table.")
+        out.append("⚠️ You sold before the bank zone — banking early leaves the system's best prices on the table.")
     if f.get("scalp_taken"):
         out.append("✅ Scalp banked — locked the fast pop.")
     if f.get("scalp_shown") and not f.get("scalp_taken"):
         out.append("ℹ️ A scalp window showed and passed untaken — no fault: the scalp is an overlay, not a rule, and the position rode the normal plan.")
     if f.get("zone_ignored"):
-        out.append("⚠️ The mark crossed your sell-half zone and you held everything — the rule is bank half at +75–100%.")
+        out.append("⚠️ The mark crossed your bank zone and you held everything — the rule is bank on the ladder: 2+ half at +50%, 1 contract all at +80–100%.")
     if f.get("held_past_invalidation"):
         out.append("🛑 You held past invalidation — a 15-minute close a full point back through the line is the exit, full stop.")
     if f.get("banked_at_shelf") and not f.get("held_past_shelf"):
@@ -4525,7 +4529,7 @@ def run_scanner(bars, eval_date, pdh, pdl, vix, wkh=None, wkl=None, ladder_highs
             _dec = {"label": _wl, "strike": _win["strike"], "est_premium": _win["est_premium"],
                     "contracts": _win["contracts"], "est_total_cost": _win["est_total_cost"],
                     "value_multiple_at_target": _win["value_multiple_at_target"],
-                    "flip_plan": {"bank_half_at_premium": [round(_win["est_premium"] * 1.75, 2), round(_win["est_premium"] * 2.00, 2)], "scalp_at_premium": round(_win["est_premium"] * 1.40, 2), "scalp_contracts": _scalp_n(_win["contracts"])},
+                    "flip_plan": {"bank_half_at_premium": [round(_win["est_premium"] * (1.80 if _win["contracts"] == 1 else 1.50), 2), round(_win["est_premium"] * 2.00, 2)], "scalp_at_premium": round(_win["est_premium"] * 1.40, 2), "scalp_contracts": _scalp_n(_win["contracts"])},
                     "premium_gauge": premium_gauge(_win["est_premium"], _win["responsiveness_per_dollar"], vix),
                     "target_out_of_band": _tgt_oob,
                     "reason": (f"{_win['contracts']} contract(s) \u2248 ${_win['est_total_cost']} of the ${_budget_txt()} budget" +
@@ -4548,7 +4552,8 @@ def run_scanner(bars, eval_date, pdh, pdl, vix, wkh=None, wkl=None, ladder_highs
 # rule, 2026-11-12) into ONE plain command:
 # BUY NOW (the trigger bar just completed), HOLD (the called trade is on,
 # with its sell prices), SCALP (a fast +40% pop inside the first two
-# candles — sell the scalp slice), SELL HALF NOW (the +75-100% mark),
+# candles — sell the scalp slice), SELL HALF NOW (the bank-ladder mark:
+# +50% for 2+ contracts, +80–100% sell-all for 1),
 # SELL NOW (the
 # target was reached, a candle closed back through the line, or Friday
 # afternoon says close it), DONE (the session ended), or WATCH when a move
@@ -4566,7 +4571,7 @@ def verdict_for(trig, day_bars, spot_now, vix_now, closed, is_friday, now_t, opp
     # CONFIRMATION SYSTEM (2026-12-05): a Confirmation
     # decision rides the 12-14 DTE vehicle — it is NOT sold at the
     # close or flattened Friday, and the retired scalp overlay never
-    # fires on it. Invalidation / target / shelf / sell-half stand.
+    # fires on it. Invalidation / target / shelf / bank ladder stand.
     _conf = dec.get("system") == "CONFIRMATION"
     strike = dec["strike"]; entry = dec["est_premium"]; n = dec["contracts"]
     lo, hi = dec["flip_plan"]["bank_half_at_premium"]
@@ -4609,9 +4614,13 @@ def verdict_for(trig, day_bars, spot_now, vix_now, closed, is_friday, now_t, opp
         return ("SELL NOW", "\U0001f534 SELL NOW",
                 f"{base}. It is Friday afternoon \u2014 everything is sold before the close. Nothing sleeps over the weekend.")
     if cur is not None and entry and cur >= lo:
+        if n == 1:
+            return ("SELL HALF NOW", "\U0001f534 SELL ALL NOW",
+                    f"{base}, now about ${cur:.2f} \u2014 that is the +80\u2013100% zone (${lo:.2f}\u2013${hi:.2f}). "
+                    "One contract: sell it all and collect the win.")
         return ("SELL HALF NOW", "\U0001f534 SELL HALF NOW",
-                f"{base}, now about ${cur:.2f} \u2014 that is the sell-half zone (${lo:.2f}\u2013${hi:.2f}). "
-                "Sell half your contracts and let the rest ride.")
+                f"{base}, now about ${cur:.2f} \u2014 that is the +50% bank (${lo:.2f}). "
+                f"Sell half your contracts; half of what's left banks at +100% (${hi:.2f}), runner rides.")
     _spx = dec["flip_plan"].get("scalp_at_premium") or round(entry * 1.40, 2)
     if (not _conf and cur is not None and entry and n >= 2 and idx is not None
             and (len(day_bars) - 1 - idx) in (1, 2) and cur >= _spx):
@@ -4619,26 +4628,26 @@ def verdict_for(trig, day_bars, spot_now, vix_now, closed, is_friday, now_t, opp
         if _k >= 1:
             return ("SCALP", f"\U0001f534 SCALP \u2014 SELL {_k} NOW (fast pop bank)",
                     f"{base}, now about ${cur:.2f} \u2014 a fast +40% pop inside the first two candles (scalp price ${_spx:.2f}). "
-                    f"Sell {_k} now to bank the pop; the other {n - _k} keep riding the plan \u2014 sell half of what's left at ${lo:.2f}\u2013${hi:.2f}"
+                    f"Sell {_k} now to bank the pop; the other {n - _k} keep riding the plan \u2014 bank half at +50% (${lo:.2f}), half of what's left at +100% (${hi:.2f}), runner rides"
                     + (f", the rest at the {target:.2f} target." if target is not None else ", and bank as price travels."))
     if idx is not None and idx == len(day_bars) - 1:
         if _conf:
             return ("BUY NOW", "\U0001f7e2 BUY NOW",
                     f"Buy {contract} \u00d7 {n} \u2014 about ${entry:.2f} each (MODEL ESTIMATE), about ${dec['est_total_cost']} total \u2014 the Confirmation system's called contract: the ~0.40-delta strike at the 12\u201314 DTE expiry, inside the $700\u2013$900 budget. "
                     f"The {trig['kind'].lower()} just confirmed on the {trig['level_name']} line at {trig['trigger_time']} \u2014 proof first, then the entry. "
-                    f"Sell-half prices: ${lo:.2f}\u2013${hi:.2f} (+75\u2013100%)."
+                    f"Bank prices: " + (f"sell all at ${lo:.2f}\u2013${hi:.2f} (+80\u2013100%, 1 contract)." if n == 1 else f"half at ${lo:.2f} (+50%), half of what's left at ${hi:.2f} (+100%), runner rides.")
                     + (f" Target line: {target:.2f}." if target is not None else " Bank into travel \u2014 no far target line.")
                     + " Exits: bank-at-the-shelf, invalidation a full point back through the line, and the DAY-7 CLOCK \u2014 flat by day 7 if neither the target nor invalidation resolves it. It is not sold at today's close or flattened Friday.")
         return ("BUY NOW", "\U0001f7e2 BUY NOW",
                 f"Buy {contract} \u00d7 {n} \u2014 about ${entry:.2f} each, about ${dec['est_total_cost']} total. "
                 f"The {trig['kind'].lower()} just confirmed on the {trig['level_name']} line at {trig['trigger_time']}. "
-                f"Sell-half prices: ${lo:.2f}\u2013${hi:.2f}." + (f" Target line: {target:.2f}." if target is not None else " Bank into travel \u2014 no far target line."))
+                f"Bank prices: " + (f"sell all at ${lo:.2f}\u2013${hi:.2f} (+80\u2013100%, 1 contract)." if n == 1 else f"half at ${lo:.2f} (+50%), half of what's left at ${hi:.2f} (+100%), runner rides.") + (f" Target line: {target:.2f}." if target is not None else " Bank into travel \u2014 no far target line."))
     return ("HOLD", "\U0001f7e1 HOLD",
-            f"{base}, now about ${cur:.2f}. Your sell prices: sell half at ${lo:.2f}\u2013${hi:.2f}"
+            f"{base}, now about ${cur:.2f}. Your sell prices: " + (f"sell all at ${lo:.2f}\u2013${hi:.2f} (+80\u2013100%)" if n == 1 else f"bank half at ${lo:.2f} (+50%), half of what's left at ${hi:.2f} (+100%), runner rides")
             + (f", sell the rest at the {target:.2f} target" if target is not None else ", and bank as price travels")
             + f", and sell all if a candle closes a full point back through {level:.2f} (past {inv_lvl:.2f})."
             + (f" And if price runs to {_opp_nm} {opp_line:.2f} and stalls there \u2014 a candle closing back away from it \u2014 bank what is left at the shelf." if _opp_nm is not None else "")
-            + (" This is a Confirmation position: the DAY-7 CLOCK governs it \u2014 it is not sold at today's close or flattened Friday; it resolves on the target, invalidation, the sell-half zone, or day 7." if _conf else ""))
+            + (" This is a Confirmation position: the DAY-7 CLOCK governs it \u2014 it is not sold at today's close or flattened Friday; it resolves on the target, invalidation, the bank ladder, or day 7." if _conf else ""))
 
 
 
@@ -5512,7 +5521,7 @@ def _scanner_cards(triggers, pdh, pdl, wkh, wkl, chain_ok=True, vix=None,
                             + (f" · stepped {_dec.get('steps_out') or 1} strike{'s' if (_dec.get('steps_out') or 1) != 1 else ''} further out until the premium fit the $700–$900 budget (hard cap)" if _dec.get("stepped_out") else "")))
             _fp = _dec.get("flip_plan", {}).get("bank_half_at_premium")
             if _fp:
-                st.markdown(esc(f"🔁 Exit rules: bank half at ~{money(_fp[0])}–{money(_fp[1])} premium (+75–100% → 50% off) · bank-at-the-shelf at the opposing pivotal · invalidation on a 15m close a full point back through the line · **day-7 clock — flat by day 7 if neither the target nor invalidation resolves it**"))
+                st.markdown(esc(f"🔁 Exit rules: " + ("sell all at ~" + money(_fp[0]) + "–" + money(_fp[1]) + " premium (+80–100%, 1 contract)" if _dec.get("contracts") == 1 else "bank half at ~" + money(_fp[0]) + " premium (+50%), half of what's left at ~" + money(_fp[1]) + " (+100%), runner rides") + " · bank-at-the-shelf at the opposing pivotal · invalidation on a 15m close a full point back through the line · **day-7 clock — flat by day 7 if neither the target nor invalidation resolves it**"))
         elif _dec:
             st.markdown(esc(f"🧮 Scanner's call: **{_dec['strike']}{'C' if t['is_call'] else 'P'}** — {_dec['reason']}"))
             _fp = _dec.get("flip_plan", {}).get("bank_half_at_premium")
@@ -5521,7 +5530,7 @@ def _scanner_cards(triggers, pdh, pdl, wkh, wkl, chain_ok=True, vix=None,
                 _sc_txt = ""
                 if _fpl.get("scalp_contracts", 0) >= 1 and _fpl.get("scalp_at_premium"):
                     _sc_txt = f" · scalp {_fpl['scalp_contracts']} @ ~{money(_fpl['scalp_at_premium'])} on a fast +40% pop"
-                st.markdown(esc(f"🔁 Flip plan: bank half at ~{money(_fp[0])}\u2013{money(_fp[1])} premium (+75\u2013100%) — flip into the travel, don't marry it{_sc_txt}"))
+                st.markdown(esc(f"🔁 Flip plan: " + ("sell all at ~" + money(_fp[0]) + "\u2013" + money(_fp[1]) + " premium (+80\u2013100%, 1 contract)" if _dec.get("contracts") == 1 else "bank half at ~" + money(_fp[0]) + " premium (+50%), half of what's left at ~" + money(_fp[1]) + " (+100%), runner rides") + " — flip into the travel, don't marry it{_sc_txt}"))
         if t.get("rsi_15m") is not None:
             st.markdown(esc(f"📉 Momentum (RSI 15m): **{t['rsi_15m']}** — {t.get('rsi_note') or ''}"))
             if _grades.get(id(t)):
@@ -6092,7 +6101,7 @@ def run_pillars(bars, eval_date, pdh, pdl, vix, ladder_highs=(), ladder_lows=(),
                    "contracts": contracts,
                    "est_total_cost": round(contracts * prem * 100),
                    "value_multiple_at_target": None,
-                   "flip_plan": {"bank_half_at_premium": [round(prem * 1.75, 2), round(prem * 2.00, 2)]},
+                   "flip_plan": {"bank_half_at_premium": [round(prem * (1.80 if contracts == 1 else 1.50), 2), round(prem * 2.00, 2)]},
                    "premium_gauge": premium_gauge(prem, 0, vix),
                    "target_out_of_band": False,
                    "stepped_out": bool(cf_pick["stepped_out"]),
@@ -6113,7 +6122,7 @@ def run_pillars(bars, eval_date, pdh, pdl, vix, ladder_highs=(), ladder_lows=(),
                    "contracts": contracts,
                    "est_total_cost": round(contracts * prem * 100),
                    "value_multiple_at_target": None,
-                   "flip_plan": {"bank_half_at_premium": [round(prem * 1.75, 2), round(prem * 2.00, 2)],
+                   "flip_plan": {"bank_half_at_premium": [round(prem * (1.80 if contracts == 1 else 1.50), 2), round(prem * 2.00, 2)],
                                  "scalp_at_premium": round(prem * 1.40, 2),
                                  "scalp_contracts": _scalp_n(contracts)},
                    "premium_gauge": premium_gauge(prem, 0, vix),
@@ -7377,44 +7386,56 @@ def _v3_option_quote_mid(sym, expiry_date, strike, is_call):
     return None, "no live quote on this contract right now"
 
 
-# ---------------- TAKE PROFIT METER (2026-12-15) ----------------
-# Scale-out ladder meter under the bear/bull momentum meter:
-# 2x = bank half (stake back), 3x = bank half of remainder,
-# runner rides. Source: My Fill session keys first, then the
-# member's recorded position for this ticker (v3_positions);
-# otherwise an EXAMPLE off the primary pick's premium — the
-# fill is never invented. Money stack grows toward the next
-# target and glows at/through it.
+# ---------------- TAKE PROFIT METER (Alexander, 2026-12-15) ----------------
+# Bank-ladder meter under the bear/bull momentum meter (ladder
+# revised 2026-12-23): 1 contract sell ALL at +80-100%; 2 contracts
+# sell 1 at +50%, the other at +100%; 3+ sell half at +50%, half of
+# what's left at +100%, runner rides. Source: My Fill session keys
+# first, then the member's recorded position for this ticker
+# (v3_positions); otherwise an EXAMPLE off the primary pick's
+# premium — the fill is never invented. Money stack grows toward
+# the next target and glows at/through it.
 def _tp_meter_state(entry, mark, contracts=None):
-    """Pure ladder math. entry/mark premium per share or None.
-    contracts: armed position size; exactly 1 cannot bank half,
-    so >=2x states become YOUR CALL with whole-contract math."""
+    """Pure bank-ladder math. entry/mark premium per share or None.
+    contracts: armed position size; exactly 1 sells all at +80-100%,
+    2+ banks half at +50% then half of what's left at +100%."""
     if not entry or float(entry) <= 0:
         return None
     entry = float(entry)
+    _one = contracts is not None and int(contracts) == 1
+    _first = 1.80 if _one else 1.50
     if mark is None:
         return {"entry": entry, "mark": None, "mult": None,
-                "action": "MARK UNAVAILABLE", "next_mult": 2.0,
-                "next_price": entry * 2.0, "away": None, "progress": 0.0}
+                "action": "MARK UNAVAILABLE", "next_mult": _first,
+                "next_price": entry * _first, "away": None, "progress": 0.0}
     mark = float(mark)
     mult = mark / entry
-    _one = contracts is not None and int(contracts) == 1
-    if mult >= 3.0:
-        action = "YOUR CALL — 1 contract" if _one else "BANK HALF OF REMAINDER — runner rides"
-        next_mult, progress = 3.0, 1.0
+    if _one:
+        if mult >= 1.80:
+            action = "SELL ALL — +80–100% zone"
+            next_mult, progress = 2.0, 1.0
+        elif mult >= 1.0:
+            action, next_mult = "HOLD — riding to +80–100%", 1.80
+            progress = min(max((mult - 1.0) / 0.80, 0.0), 1.0)
+        else:
+            action, next_mult = "HOLD — below entry", 1.80
+            progress = min(max(mult / 1.80, 0.0), 1.0)
     elif mult >= 2.0:
-        action = "YOUR CALL — 1 contract" if _one else "BANK HALF — stake back"
-        next_mult = 3.0
-        progress = min(max((mult - 2.0) / 1.0, 0.0), 1.0)
-    elif mult >= 1.75:
-        action, next_mult = "GET READY — near 2×", 2.0
-        progress = min(max((mult - 1.0) / 1.0, 0.0), 1.0)
+        action = ("SELL THE OTHER — +100% bank" if contracts is not None
+                  and int(contracts) == 2 else
+                  "BANK HALF OF WHAT'S LEFT — runner rides")
+        next_mult, progress = 2.0, 1.0
+    elif mult >= 1.50:
+        action = ("SELL 1 — +50% bank" if contracts is not None
+                  and int(contracts) == 2 else "SELL HALF — +50% bank")
+        next_mult = 2.0
+        progress = min(max((mult - 1.50) / 0.50, 0.0), 1.0)
     elif mult >= 1.0:
-        action, next_mult = "HOLD — riding to 2×", 2.0
-        progress = min(max((mult - 1.0) / 1.0, 0.0), 1.0)
+        action, next_mult = "HOLD — riding to +50%", 1.50
+        progress = min(max((mult - 1.0) / 0.50, 0.0), 1.0)
     else:
-        action, next_mult = "HOLD — below entry", 2.0
-        progress = min(max(mult / 2.0, 0.0), 1.0)
+        action, next_mult = "HOLD — below entry", 1.50
+        progress = min(max(mult / 1.50, 0.0), 1.0)
     next_price = entry * next_mult
     return {"entry": entry, "mark": mark, "mult": mult, "action": action,
             "next_mult": next_mult, "next_price": next_price,
@@ -7572,7 +7593,7 @@ def _tp_render_meter(sym, example_premium=None, example_label=""):
                     'padding:10px 14px;margin:6px 0;">'
                     '<div style="font-weight:800;">💵 Take Profit meter</div>'
                     '<div style="opacity:0.85;font-size:0.9rem;">Enter your fill (My Fill) or add a '
-                    'position to arm the meter — 2× bank half, 3× bank half of remainder, runner rides.</div></div>',
+                    'position to arm the meter — 1 contract sell all at +80–100%; 2+ half at +50%, half of what\'s left at +100%, runner rides.</div></div>',
                     unsafe_allow_html=True)
                 return
             entry = float(example_premium); mark = entry
@@ -7581,8 +7602,8 @@ def _tp_render_meter(sym, example_premium=None, example_label=""):
         if _s is None:
             return
         _mult = _s["mult"]
-        _at_target = _mult is not None and _mult >= 2.0
-        _fill_pct = 0.0 if _mult is None else min(max(_mult / 3.0 * 100.0, 0.0), 100.0)
+        _at_target = _mult is not None and _mult >= (1.80 if (armed and contracts == 1) else 1.50)
+        _fill_pct = 0.0 if _mult is None else min(max(_mult / 2.0 * 100.0, 0.0), 100.0)
         _bar_color = "#16a34a" if (_mult or 0) >= 1.0 else "#d97706"
         if not armed:
             _bar_color = "#6b7280"
@@ -7601,23 +7622,19 @@ def _tp_render_meter(sym, example_premium=None, example_label=""):
             for i in range(9, -1, -1))
         _mult_txt = "—" if _mult is None else f"{_mult:.2f}×"
         _mark_txt = "mark unavailable" if mark is None else f"mark {money(mark)}"
+        _next_pct = f"+{round((_s['next_mult'] - 1.0) * 100):.0f}%"
         if _s["away"] is None:
-            _next_txt = f"next target {_s['next_mult']:.0f}× = {money(_s['next_price'])}"
-        elif armed and contracts == 1 and _mult is not None and _mult >= 2.0:
+            _next_txt = f"next bank {_next_pct} = {money(_s['next_price'])}"
+        elif armed and contracts == 1 and _mult is not None and _mult >= 1.80:
             _back = mark * 100.0; _gain = (mark - entry) * 100.0
-            if _mult >= 3.0:
-                _next_txt = (f"sell whole = {money(_back)} back (+{money(_gain)}), "
-                             f"or hold the runner past 3× ({money(_s['next_price'])})")
-            else:
-                _next_txt = (f"sell whole = {money(_back)} back (+{money(_gain)}), "
-                             f"or hold toward 3× ({money(_s['next_price'])} = "
-                             f"{money(_s['next_price'] * 100.0)})")
-        elif _mult is not None and _mult >= 3.0:
-            _next_txt = f"past 3× ({money(_s['next_price'])}) — runner rides"
+            _next_txt = (f"sell all = {money(_back)} back (+{money(_gain)}) — "
+                         f"collect the win, no runner on one contract")
+        elif _mult is not None and _mult >= 2.0 and not (armed and contracts == 1):
+            _next_txt = f"past +100% ({money(_s['next_price'])}) — runner rides"
         else:
-            _next_txt = (f"{money(_s['away'])} to {_s['next_mult']:.0f}× "
+            _next_txt = (f"{money(_s['away'])} to {_next_pct} "
                          f"({money(_s['next_price'])})")
-        _action_color = "#16a34a" if _at_target else ("#d97706" if (_mult or 0) >= 1.75 else "inherit")
+        _action_color = "#16a34a" if _at_target else ("#d97706" if (_mult or 0) >= 1.25 else "inherit")
         _pulse = ("animation:tppulse 1.2s ease-in-out infinite;" if _at_target else "")
         st.markdown(
             '<style>@keyframes tppulse{0%,100%{box-shadow:0 0 6px rgba(34,197,94,0.5);}'
@@ -7639,18 +7656,18 @@ def _tp_render_meter(sym, example_premium=None, example_label=""):
             '<div style="position:relative;height:22px;border-radius:7px;overflow:hidden;'
             'border:1px solid rgba(128,128,128,0.45);margin-top:8px;background:rgba(128,128,128,0.15);">'
             f'<div style="width:{_fill_pct:.1f}%;height:100%;background:{_bar_color};"></div>'
-            '<div style="position:absolute;left:33.3%;top:0;width:2px;height:100%;background:rgba(255,255,255,0.75);"></div>'
-            '<div style="position:absolute;left:66.7%;top:0;width:2px;height:100%;background:#fff;"></div>'
+            '<div style="position:absolute;left:50%;top:0;width:2px;height:100%;background:rgba(255,255,255,0.75);"></div>'
+            '<div style="position:absolute;left:75%;top:0;width:2px;height:100%;background:#fff;"></div>'
             '</div>'
             '<div style="position:relative;height:1.1rem;font-size:0.74rem;opacity:0.85;margin-top:2px;white-space:nowrap;">'
-            '<span style="position:absolute;left:33.3%;transform:translateX(-50%);">1× entry</span>'
-            '<span style="position:absolute;left:66.7%;transform:translateX(-50%);font-weight:800;">'
-            + ('2× your call' if (armed and contracts == 1) else '2× bank ½') + '</span>'
+            '<span style="position:absolute;left:50%;transform:translateX(-50%);">1× entry</span>'
+            '<span style="position:absolute;left:75%;transform:translateX(-50%);font-weight:800;">'
+            + ('+80% sell all' if (armed and contracts == 1) else '+50% bank half') + '</span>'
             '<span style="position:absolute;right:0;font-weight:800;">'
-            + ('3× your call' if (armed and contracts == 1) else '3× ½ of rest') + '</span>'
+            + ('+100%' if (armed and contracts == 1) else '+100% ½ of rest') + '</span>'
             '</div></div>', unsafe_allow_html=True)
         if not armed:
-            st.caption(esc("Example only, off the primary pick's premium — enter your fill (My Fill) or add a position and the meter arms to your contract: 2× bank half (stake back), 3× bank half of the remainder, runner rides."))
+            st.caption(esc("Example only, off the primary pick's premium — enter your fill (My Fill) or add a position and the meter arms to your contract: 1 contract sell all at +80–100%; 2+ half at +50%, half of what's left at +100%, runner rides."))
     except Exception:
         pass
 
@@ -8079,7 +8096,7 @@ def _v3_positions_sync_to_browser():
 # binary-events section, and +100% / -30% target-stop
 # reference markers. (Top-10 gainers/losers strips removed
 # 2026-12-15 at Alexander's word -- too many scrolling tickers.) Thompson Line identity; the
-# Take Profit 2x/3x ladder meter and YOUR CALL logic are untouched.
+# Take Profit bank-ladder meter (+50% / +100%; 1 contract +80–100% all-off).
 
 # ---- 1) My Fill remembered in THIS browser only ----
 # Same localStorage bridge as My Positions (streamlit-js-eval). If
@@ -8341,9 +8358,9 @@ def _tl_render_economic_calendar(sym):
 # ---- 3) Target/stop reference markers (+100% / -30%) ----
 def _tl_target_stop_reference(entry, mark, contracts=None):
     """Reference line only (Ray's defaults): +100% target premium
-    (= the ladder's 2x first bank) and -30% stop premium, with the
-    current % when a mark exists. Does not replace the Take Profit
-    ladder meter or YOUR CALL logic. money() only on known-positive
+    (= the ladder's second bank; 1 contract sells all at +80–100%)
+    and -30% stop premium, with the current % when a mark exists.
+    Does not replace the Take Profit ladder meter. money() only on known-positive
     numbers; returns '' when entry is unusable."""
     try:
         entry_f = float(entry)
@@ -8366,7 +8383,7 @@ def _tl_target_stop_reference(entry, mark, contracts=None):
             bits.append("target reached")
         elif pct <= -30.0:
             bits.append("stop level reached")
-    return " · ".join(bits) + " (reference markers — the 2×/3× ladder governs)"
+    return " · ".join(bits) + " (reference markers — the bank ladder governs)"
 
 
 
@@ -11275,8 +11292,8 @@ def flip_watch_read(bars_all, triggers, eval_date, pdh, pdl, vix):
 # 100–120 shelf distance to tiers — closer to the money by
 # design, quantity sacrificed for premium per contract).
 # The goal is the same flip as
-# always — bank the premium at multiples (1.75× named, half at
-# 2×, half of the remainder at 3×, the runner rides) — but the
+# always — bank the premium on the ladder (2+ half at +50%,
+# half of what is left at +100%, runner rides; 1 contract all at +80–100%) — but the
 # position is never planned to hold to expiry or to the touch,
 # and it is never rushed by a Friday: patience is the point.
 # Livermore waited until the market told him; this is that trade.
@@ -11373,7 +11390,7 @@ def rsi_conflict_note(is_call, rsix, short=False):
 
 LONG_GAME_HOWTO_MD = """**How it works — plain steps:**
 1. Buy 28–32 days out, struck at the tier strikes — 40 points out by default, with 50 and 60 point tiers beside it — in the direction the line points. Closer to the money by design (2026-12-02): fewer contracts, more premium per contract, no more 100–120 lottery distance. The exact strike is the liquidity pick (2026-12-09): within ±5 points of the tier strike, the contract carrying the most open interest is the candidate — the day's volume breaks ties — so the campaign sits where the crowd and the fills are. Time is the room to be right — no Friday clock.
-2. The flip is the trade: bank at the marks — half at 2×, half of what's left at 3×, the runner rides. Never plan to hold for the touch or to expiry.
+2. The flip is the trade: bank at the marks — 1 contract all at +80–100%; 2+ half at +50%, half of what's left at +100%, the runner rides. Never plan to hold for the touch or to expiry.
 3. Add once a week — only when the weekly close keeps the line pointing your way (the Livermore pyramid rule). Adds stop in the final week.
 4. A weekly close back across the kill line kills the thesis — adds stop, the exit is armed, out.
 5. Patience: this can sit quiet for weeks. The premium only wakes up when the move comes with speed and volatility — waiting is the position.
@@ -11383,7 +11400,7 @@ LONG_GAME_EDU_MD = """**The Long Game (added 2026-11-14) — the long-dated prem
 
 **The vehicle.** Long single-leg SPY contracts, **28–32 days out**, struck at the **tier strikes — 40 points out by default, with 50 and 60 point tiers beside it** — in the direction the line points. Closer to the money by design (2026-12-02): fewer contracts, more premium per contract, no more 100–120 lottery distance. The exact strike is the liquidity pick (2026-12-09): the most open interest within ±5 points of the tier strike, volume breaking ties. The expiry window is deliberate too: inside a month-plus of room, outside the far-lottery maturities. The kill line is **729.10**, the standing major weekly low; the upside mirrors through the range top. One contract or several — the premium paid is the whole risk, defined on entry.
 
-**The flip is the exit.** The position is bought for the premium's expansion, never for the touch and never to be held to expiry: at **1.75×** the flip is named; at **2×, sell half**; at **3×, sell half of what is left**; the runner rides — but everything is out by the final week, when time decay stops being rent and starts being the landlord.
+**The flip is the exit.** The position is bought for the premium's expansion, never for the touch and never to be held to expiry: bank on the ladder — **1 contract, sell all at +80–100%**; **2+, sell half at +50%**, **half of what is left at +100%**; the runner rides — but everything is out by the final week, when time decay stops being rent and starts being the landlord.
 
 **The adds — the Livermore pyramid rule.** Add **once a week**, and only when the most recent weekly close **keeps the line pointing the trade's way** — for a downside position, a weekly close that has not reclaimed 729.10. Winners add on **confirmation**; a week that merely fails to invalidate is not a reason — non-invalidation is never a buy reason, the same law the pattern library runs on. **Adds stop in the final week** before expiry, whatever the tape says.
 
@@ -11593,7 +11610,7 @@ def long_game_plan(spot, is_call, shelf, kill_line, expiry, eval_date,
     I/O, no streamlit — the render layer resolves the tier target,
     the expiry and the premium and passes them in). Given the tier
     target level in the line's direction (passed as `shelf`), lay
-    out the contract (the listed strike at the tier), the flip ladder at 1.75× / 2× / 3× of the
+    out the contract (the listed strike at the tier), the bank ladder at +50% / +100% of the entry premium (1 contract: all at +80–100%)
     entry premium with the bank counts, the $20-step model ladder
     at ~7 days elapsed (DTE−7, IV ramped up as price approaches
     the strike — a model estimate, anchored to the entry premium's
@@ -11619,11 +11636,16 @@ def long_game_plan(spot, is_call, shelf, kill_line, expiry, eval_date,
     total = round(prem * 100 * n, 2) if prem is not None else None
     flips = []
     if prem is not None:
-        for _m in (1.75, 2.0, 3.0):
+        for _m in ((1.80, 2.0) if n == 1 else (1.50, 2.0)):
             flips.append({"mult": _m, "price": round(prem * _m, 2),
                           "profit": round((prem * _m - prem) * 100 * n, 2)})
+    # Bank ladder counts (2026-12-23): bank2_n = first bank
+    # (+50%, or all of a 1-contract position at +80-100%),
+    # bank3_n = second bank at +100% (half of what's left,
+    # rounded up so 3/4/5/6 leave exactly 1 runner: 1/1/1,
+    # 2/1/1, 2/2/1, 3/2/1); the remainder rides as runner.
     bank2_n = max(1, n // 2) if n >= 2 else 1
-    bank3_n = (n - bank2_n) // 2
+    bank3_n = -(-(n - bank2_n) // 2) if n >= 2 else 0
     iv_entry = _lg_implied_vol(prem, float(spot), strike, is_call, dte) if prem is not None else None
     ladder = []
     if iv_entry is not None and dist > 0:
@@ -11907,7 +11929,7 @@ def trade_manager_read(bars_ctx, day_bars, is_call, strike, contracts,
         time_txt = (f"{days_left} day{'s' if days_left != 1 else ''} left — "
                     f"expires {expiry.strftime('%a %b %-d')}")
     p140 = round(entry_premium * 1.40, 2)
-    p175 = round(entry_premium * 1.75, 2)
+    p175 = round(entry_premium * (1.80 if contracts == 1 else 1.50), 2)
     p200 = round(entry_premium * 2.00, 2)
     scalp_n = _scalp_n(contracts)
     # CONFIRMATION SYSTEM (2026-12-05): the scalp overlay is retired
@@ -11929,12 +11951,12 @@ def trade_manager_read(bars_ctx, day_bars, is_call, strike, contracts,
         reasons.append(f"the last {len(win)} closes: {ag_n} against · net travel {travel:+.1f} pts against the trade")
         if fp_notes:
             reasons.append(fp_notes[0])
-    elif multiple >= 1.75:
+    elif multiple >= (1.80 if contracts == 1 else 1.50):
         vkey = "bank"
         bank_n = max(1, contracts // 2)
-        headline = (f"BANK PER THE RULES — the mark is in the sell-half zone "
+        headline = (f"BANK PER THE RULES — the mark is in the bank zone "
                     f"({multiple:.2f}× your ${entry_premium:.2f} entry)")
-        reasons.append(f"mark ≈ ${mark:.2f} vs entry ${entry_premium:.2f} — the sell-half zone is ${p175:.2f}–${p200:.2f}; selling {bank_n} of {contracts} here banks the zone and lets {contracts - bank_n} ride")
+        reasons.append(f"mark ≈ ${mark:.2f} vs entry ${entry_premium:.2f} — " + (f"the +80–100% sell-all zone is ${p175:.2f}–${p200:.2f}; one contract: sell it all and collect the win" if contracts == 1 else f"the first bank is +50% (${p175:.2f}); selling {bank_n} of {contracts} here banks it, half of what's left banks at +100% (${p200:.2f}), runner rides"))
         if scalp_live:
             reasons.append(f"the scalp window is still live (within two candles of the entry): the 1.40× scalp mark was ${p140:.2f} — scalp slice {scalp_n}")
         elif not confirmation:
@@ -11970,7 +11992,7 @@ def trade_manager_read(bars_ctx, day_bars, is_call, strike, contracts,
         if dist_target is not None:
             reasons.append(f"{dist_target:.1f} pts of room to the weekly target" + (f" · invalidation {room_inv:.1f} pts the other way at {inv_level:.2f}" if room_inv is not None else ""))
         if multiple >= 1.40 and confirmation:
-            reasons.append(f"the mark ({multiple:.2f}×) is past 1.40× — the sell-half zone for this Confirmation position starts at 1.75× (${p175:.2f})")
+            reasons.append(f"the mark ({multiple:.2f}×) is past 1.40× — the bank zone for this Confirmation position starts at " + ("+80% (sell all, 1 contract)" if contracts == 1 else "+50% (bank half)") + f" (${p175:.2f})")
         elif multiple >= 1.40:
             reasons.append(f"the mark ({multiple:.2f}×) is past the 1.40× scalp mark of ${p140:.2f}" + (" — and the scalp window is live" if scalp_live else ""))
     # the summary line — the fire-line format: a few decisive facts
@@ -12014,11 +12036,11 @@ PILLARS_MD = """**Step 0 — The lines.** Yesterday's high (**PDH**) and yesterd
 
 **Step 3 — The target.** The first weekly-ladder line **at least 20 points beyond the pivotal point** in the trade's direction. If no weekly line sits that far out, the nearest weekly line beyond the point is the target and the card says so — a short target, banked into, never chased past.
 
-**Step 4 — The contract (THE CONFIRMATION SYSTEM, 2026-12-05).** A contract is earned only by a confirmed breakout + retest — the breakout print alone names nothing. The vehicle: **12–14 days out**, a single-leg call or put struck at **~0.40 delta, just out of the money**. The budget is **$700–$900** with a **hard $900 cap**: if the 0.40-delta strike prices above the cap, the picker steps one strike further out at a time until the premium fits — and if no strike fits, no contract is called. The ticket prints the steps it took and the final delta. Exits run on a **day-7 clock** — target, invalidation, or day 7, whichever comes first — alongside the standing invalidation buffer, bank-at-the-shelf, and the +75–100% profit rule.
+**Step 4 — The contract (THE CONFIRMATION SYSTEM, 2026-12-05).** A contract is earned only by a confirmed breakout + retest — the breakout print alone names nothing. The vehicle: **12–14 days out**, a single-leg call or put struck at **~0.40 delta, just out of the money**. The budget is **$700–$900** with a **hard $900 cap**: if the 0.40-delta strike prices above the cap, the picker steps one strike further out at a time until the premium fits — and if no strike fits, no contract is called. The ticket prints the steps it took and the final delta. Exits run on a **day-7 clock** — target, invalidation, or day 7, whichever comes first — alongside the standing invalidation buffer, bank-at-the-shelf, and the bank ladder (+50% / +100%; 1 contract all at +80–100%).
 
 **Step 5 — The exits, in order.**
 1. **The scalp:** if the mark jumps **+40% within the first two 15-minute candles**, the scalp slice comes off at once (a third of the position, rounded; a 1-contract position has no scalp).
-2. **The bank zone:** at **1.75×–2.0×** the entry premium, **half comes off**.
+2. **The bank ladder:** **1 contract — sell all at +80–100%** (1.8×–2.0×). **2 contracts — sell 1 at +50%** (1.5×), **the other at +100%** (2.0×). **3+ — sell half at +50%**, **half of what's left at +100%**, **1 runner rides**.
 3. **Bank at the shelf:** a same-day trade traveling toward the **opposing pivotal point** (a short off yesterday's high runs at yesterday's low; a long flip off yesterday's low runs at yesterday's high) is banked when price comes within **2.5 points** of that point and **stalls** — a 15-minute candle **closes 0.5 back away** from the closest approach, with no close through the point beyond the 1-point buffer. Take the travel; do not wait for the point to break. This is Trade #4's runner exit — half off at 14:25, the rest banked at 15:35 as price stalled above yesterday's low. **Capitulation trades are exempt** — a designed hold answers to invalidation, the bank zone and Friday, not the shelf.
 4. **The target line:** the rest comes off at the weekly target.
 5. **Invalidation:** a 15-minute **close a full point back through the pivotal point** ends the idea — everything out. The sell trigger sits **one point beyond the line** — one point of breathing room, so a quick poke back through doesn't throw you out. A dip is not a close.
@@ -12034,11 +12056,11 @@ PILLARS_MD = """**Step 0 — The lines.** Yesterday's high (**PDH**) and yesterd
 
 **The guardrails.**
 - **G1 — Catalyst stand-down.** On a listed binary-event day (jobs report, CPI, FOMC), the system offers nothing. Flat is the position; the hedge reminder still runs first in chat, as always.
-- **G2 — Flat by 3:45 PM** for breakout and retest trades, exactly as Step 5 says. Reversal trades are the one designed exception — they were built to be held (Trade #5 ran Monday to Thursday), and they still answer to invalidation, the bank zone and Friday.
+- **G2 — Flat by 3:45 PM** for breakout and retest trades, exactly as Step 5 says. Reversal trades are the one designed exception — they were built to be held (Trade #5 ran Monday to Thursday), and they still answer to invalidation, the bank ladder and Friday.
 
-**The Long Game (Nov 14 addition) — the campaign sleeve.** The pillars trade the week; this sleeve trades the season, and it replaced the magnet ticket on 2026-11-14. Buy long single-leg SPY contracts **28–32 days out**, struck at the **tier strikes — 40 points out by default, with 50 and 60 point tiers beside it** — in the direction the line points. Closer to the money by design (2026-12-02): fewer contracts, more premium per contract, no more 100–120 lottery distance (on the current map the kill line is 729.10, the standing major weekly low — the upside mirrors through the range top). The goal is the **flip**, never the touch and never a hold to expiry: at 2× sell half, at 3× sell half of what is left, the runner rides, and everything is out by the final week. Adds run once a week under **the Livermore pyramid rule** — an add is made only when the most recent weekly close keeps the line pointing the trade's way; winners add on confirmation, never on non-invalidation. A weekly close back across the kill line stops adds entirely and arms the exit. Patience is the point: the premium only wakes when the move comes with speed and volatility, and the position can sit quiet for weeks waiting for it. Advisory only: the card never places, sizes, or exits anything, and the pillars trade is untouched by it.
+**The Long Game (Nov 14 addition) — the campaign sleeve.** The pillars trade the week; this sleeve trades the season, and it replaced the magnet ticket on 2026-11-14. Buy long single-leg SPY contracts **28–32 days out**, struck at the **tier strikes — 40 points out by default, with 50 and 60 point tiers beside it** — in the direction the line points. Closer to the money by design (2026-12-02): fewer contracts, more premium per contract, no more 100–120 lottery distance (on the current map the kill line is 729.10, the standing major weekly low — the upside mirrors through the range top). The goal is the **flip**, never the touch and never a hold to expiry: bank on the ladder — 1 contract all at +80–100%; 2+ half at +50%, half of what is left at +100%, the runner rides — and everything is out by the final week. Adds run once a week under **the Livermore pyramid rule** — an add is made only when the most recent weekly close keeps the line pointing the trade's way; winners add on confirmation, never on non-invalidation. A weekly close back across the kill line stops adds entirely and arms the exit. Patience is the point: the premium only wakes when the move comes with speed and volatility, and the position can sit quiet for weeks waiting for it. Advisory only: the card never places, sizes, or exits anything, and the pillars trade is untouched by it.
 
-**The in-trade manager (Nov 12 addition) — managing a trade you are already in.** Once you are IN a trade, a second read watches it with you: the 🧭 In-Trade Manager card, right under the signal cards. You tell it the trade you actually took — side, strike, contracts, and the premium you paid (it pre-fills from the day's primary signal when there is one; a trade the scanner never called, like a discretionary ticket, can be typed in by hand). It then reads the **last 3 CLOSED 15-minute candles** — never the forming one — and grades the position's structure: how many of the 3 closes moved the trade's way, the volume path across them, the RSI path, the travel they produced, and the smart-money tendency on the same window (sponsored candles, absorption at a line, climax-and-stall — volume footprints on delayed data, stated as tendency, never as order flow). Against that it checks the trade's own exits and answers with ONE verdict, in this order: **(1) STRUCTURE BROKEN** — a candle closed a full point back through the trade's line, or all 3 candles ran against it on rising volume with the footprints against: the story is over. **(2) BANK PER THE RULES** — the mark reaches 1.75× the entry premium: sell half (the 1.40× scalp mark is named too, in its first-two-candles window). **(3) BANK AT THE SHELF** — price ran to the opposing pivotal point and stalled within 2.5 points of it: bank what is left (capitulation trades are exempt, exactly as in Step 5). **(4) MOMENTUM FADING** — no exit rule has fired, but the 3-candle structure or the footprints have turned against the push: consider trimming. **(5) HOLD** — structure sound; let it work. It manages — it never enters: it emits no entry signal, names no new trade, and never touches the pillars, the banner, the Flip Watch or the Long Game. Where the desk banner's own sell rules are live for the same signal, the card says so — the banner's rules govern; this read is the last 3 candles' structure, nothing more.
+**The in-trade manager (Nov 12 addition) — managing a trade you are already in.** Once you are IN a trade, a second read watches it with you: the 🧭 In-Trade Manager card, right under the signal cards. You tell it the trade you actually took — side, strike, contracts, and the premium you paid (it pre-fills from the day's primary signal when there is one; a trade the scanner never called, like a discretionary ticket, can be typed in by hand). It then reads the **last 3 CLOSED 15-minute candles** — never the forming one — and grades the position's structure: how many of the 3 closes moved the trade's way, the volume path across them, the RSI path, the travel they produced, and the smart-money tendency on the same window (sponsored candles, absorption at a line, climax-and-stall — volume footprints on delayed data, stated as tendency, never as order flow). Against that it checks the trade's own exits and answers with ONE verdict, in this order: **(1) STRUCTURE BROKEN** — a candle closed a full point back through the trade's line, or all 3 candles ran against it on rising volume with the footprints against: the story is over. **(2) BANK PER THE RULES** — the mark reaches the ladder: +50% for 2+ contracts (sell half; the other half of what's left at +100%, runner rides), +80–100% for 1 contract (sell all). The 1.40× scalp mark is named too, in its first-two-candles window. **(3) BANK AT THE SHELF** — price ran to the opposing pivotal point and stalled within 2.5 points of it: bank what is left (capitulation trades are exempt, exactly as in Step 5). **(4) MOMENTUM FADING** — no exit rule has fired, but the 3-candle structure or the footprints have turned against the push: consider trimming. **(5) HOLD** — structure sound; let it work. It manages — it never enters: it emits no entry signal, names no new trade, and never touches the pillars, the banner, the Flip Watch or the Long Game. Where the desk banner's own sell rules are live for the same signal, the card says so — the banner's rules govern; this read is the last 3 candles' structure, nothing more.
 
 *Where this came from: the owner rebuilt the system on 2026-11-08 from square one, on his own spec — "a breakout in heavy volume and a fakeout on heavy volume are the pillars of my system, as well as the retest" — with Trades #4 (+$325) and #5 (+$72) from the week of Nov 2 as the reference implementations. Where his words and those trades diverged, the trades governed, and every fit is written down in the build dossier. This system supersedes the refined plan of the same morning; the better-trades study stays on file as research, not rules.*"""
 
@@ -12049,7 +12071,7 @@ PLAYBOOK = [
     "Entry B: retest of the level that HOLDS with high volume. Entry C: FAILED breakout flip (the Trade #4 pattern).",
     "Contract (Confirmation System, 2026-12-05): 12–14 days out, single-leg, struck at ~0.40 delta just out of the money — premium fitted to the $700–$900 budget under a hard $900 cap (the picker steps out until it fits; no fit, no contract). Earned only by a confirmed breakout + retest.",
     f"Budget: \\${_budget_txt()} total premium — set at the top of the page. Long single-leg only — never sell naked.",
-    "Profit rule: at +75% to +100%, take 50% of the contracts off the table.",
+    "Profit rule (bank ladder): 1 contract sell all at +80–100%; 2 contracts sell 1 at +50%, the other at +100%; 3+ sell half at +50%, half of what's left at +100%, 1 runner rides.",
     "Scalp overlay: a fast pop — the mark up +40% (1.40× entry) inside the first two 15-minute candles — banks the scalp slice at once (about a third: 2 contracts → 1; a 1-contract position has no scalp — it can't be split). The rest rides the normal rules.",
     "Targets AND strikes: the target is the first weekly level at least 20 pts beyond the pivotal point (or the nearest weekly level beyond it, flagged a short target). The contract is the ~0.40-delta strike at 12–14 days out, stepped out until its premium fits under the $900 hard cap — and its strike is shown beside the target strike at the weekly level, whose premium is information for the runner's value. Invalidation: 15m close a full point back through the entry level — the sell trigger sits 1 pt beyond the line. Bank at the shelf: a same-day trade that runs to within 2.5 pts of the opposing pivotal point and stalls (a 15m close 0.5 back away from the closest approach, with no close through the point past the buffer) banks the rest there — Trade #4's runner exit; capitulation holds are exempt.",
     "Binary events (jobs, CPI, FOMC, big earnings): price a cheap other-side hedge FIRST — balanced 5-and-5.",
@@ -12202,7 +12224,7 @@ def _simulator():
 
         if _pos is not None:
             _mark = _mark_now(_pos)
-            if _mark >= _pos["entry"] * 1.75:
+            if _mark >= _pos["entry"] * (1.80 if _pos["n"] == 1 else 1.50):
                 sim["zone_reached"] = True
             _inv_at, _tgt_at, _shelf_at = _sim_pos_scan(_days, _pos, sim["day_i"], _idx)
             if _inv_at is not None and (sim["day_i"], _idx - 1) > _inv_at:
@@ -12212,7 +12234,7 @@ def _simulator():
             _fri_late = _is_friday and _last["dt"].time() >= dtime(15, 30)
             # ── scalp overlay (approved 2026-11-07): a
             # fast +40% pop inside the first two candles after the
-            # fill banks the scalp slice. The +75% zone outranks it
+            # fill banks the scalp slice. The bank zone outranks it
             # (a pop that runs straight there banks by the bigger
             # rule), and invalidation / target / Friday outrank both
             # inside _sim_banner — so the slice is offered only on a
@@ -12220,7 +12242,7 @@ def _simulator():
             if not _pos.get("scalped") and _pos.get("n0", _pos["n"]) >= 2 \
                     and sim["day_i"] == _pos["day_i"] and _mark is not None \
                     and _inv_at is None and _tgt_at is None and not _fri_late \
-                    and _pos["entry"] * 1.40 <= _mark < _pos["entry"] * 1.75:
+                    and _pos["entry"] * 1.40 <= _mark < _pos["entry"] * 1.50:
                 if ((_idx - 1) - _pos["entry_idx"]) in (1, 2):
                     _sk = min(_scalp_n(_pos.get("n0", _pos["n"])), _pos["n"] - 1)
                     if _sk >= 1:
@@ -12287,7 +12309,7 @@ def _simulator():
                            f"Buy {_glbl} × {_gn} — about ${_gp:.2f} each, about ${_gp * _gn * 100:,.0f} total. "
                            f"The {_wt['kind'].lower()} on the {_PL.get(_wt['level_name'], _wt['level_name'])} line fired at {_wt['trigger_time']} — one candle ago, so THIS candle is your window. "
                            f"Same contract the scanner named, repriced at this bar — still inside the band. "
-                           f"Sell-half prices: ${round(_gp * 1.75, 2):.2f}–${round(_gp * 2.00, 2):.2f}."
+                           f"Bank prices: " + (f"sell all at ${round(_gp * 1.80, 2):.2f}–${round(_gp * 2.00, 2):.2f} (+80–100%, 1 contract)." if _gn == 1 else f"half at ${round(_gp * 1.50, 2):.2f} (+50%), half of what's left at ${round(_gp * 2.00, 2):.2f} (+100%), runner rides.")
                            + (f" Target line: {_gtgt:.2f}." if _gtgt is not None else " Bank into travel — no far target line."))
                     _offer = (_wt, _gp, _gn, True)
                     _window = True
@@ -12378,15 +12400,15 @@ def _simulator():
         st.success(esc(f"🔔 **{_day['date'].strftime('%A')} is done.** SPY ran {_sbars[0]['open']:.2f} → {_sbars[-1]['close']:.2f} (high {max(b['high'] for b in _sbars):.2f} · low {min(b['low'] for b in _sbars):.2f})."))
         if sim["pos"] is not None:
             _p = sim["pos"]; _mk = _mark_now(_p)
-            _lo = round(_p["entry"] * 1.75, 2); _hi = round(_p["entry"] * 2.00, 2)
-            st.info(esc(f"🌙 **Day done — position carries overnight.** {_p['label']} × {_p['n']} — in at ${_p['entry']:.2f} · mark ≈ ${_mk:.2f} at the bell · sell-half zone ${_lo:.2f}–${_hi:.2f} · the idea breaks on a 15-minute close a full point back through {_p['level']:.2f} (past {_p['level'] - INVALIDATION_BUFFER_PTS if _p['is_call'] else _p['level'] + INVALIDATION_BUFFER_PTS:.2f}). This matches the real system: only Friday flattens you."))
+            _lo = round(_p["entry"] * (1.80 if _p["n"] == 1 else 1.50), 2); _hi = round(_p["entry"] * 2.00, 2)
+            st.info(esc(f"🌙 **Day done — position carries overnight.** {_p['label']} × {_p['n']} — in at ${_p['entry']:.2f} · mark ≈ ${_mk:.2f} at the bell · bank zone ${_lo:.2f}–${_hi:.2f} · the idea breaks on a 15-minute close a full point back through {_p['level']:.2f} (past {_p['level'] - INVALIDATION_BUFFER_PTS if _p['is_call'] else _p['level'] + INVALIDATION_BUFFER_PTS:.2f}). This matches the real system: only Friday flattens you."))
             _b1, _b2 = st.columns(2)
             if _p["n"] >= 2:
                 if _b1.button(f"📝 Paper SELL HALF at ≈ ${_mk:.2f}", key="sim_half_bell"):
                     _k = max(1, _p["n"] // 2)
                     sim["got"] += _k * _mk * 100
                     _p["proceeds"] = _p.get("proceeds", 0.0) + _k * _mk * 100
-                    _flags["banked_in_zone" if _mk >= _p["entry"] * 1.75 else "banked_early"] = True
+                    _flags["banked_in_zone" if _mk >= _p["entry"] * 1.50 else "banked_early"] = True
                     sim["trades"].append(f"SELL HALF {_p['label']} × {_k} at ${_mk:.2f} (paper, at the bell).")
                     _p["n"] -= _k
                     if _p["n"] <= 0:
@@ -12573,7 +12595,7 @@ def _simulator():
                 _k = max(1, _pos["n"] // 2)
                 sim["got"] += _k * _mark * 100
                 _pos["proceeds"] = _pos.get("proceeds", 0.0) + _k * _mark * 100
-                _flags["banked_in_zone" if _mark >= _pos["entry"] * 1.75 else "banked_early"] = True
+                _flags["banked_in_zone" if _mark >= _pos["entry"] * 1.50 else "banked_early"] = True
                 sim["trades"].append(f"SELL HALF {_pos['label']} × {_k} at ${_mark:.2f} (paper).")
                 _pos["n"] -= _k
                 if _pos["n"] <= 0:
@@ -12684,7 +12706,7 @@ def _simulator():
             if sim["pos"] is not None:
                 _pp = sim["pos"]; _cb = _rj[-1]
                 _mk = bs_price(_cb["close"], _pp["strike"], _pp["is_call"], abs(_cb["close"] - _pp["strike"]), _day["vix"], _day["dte"])
-                if _mk >= _pp["entry"] * 1.75:
+                if _mk >= _pp["entry"] * (1.80 if _pp["n"] == 1 else 1.50):
                     break
                 if (_pp["is_call"] and _cb["close"] < _pp["level"] - INVALIDATION_BUFFER_PTS) or (not _pp["is_call"] and _cb["close"] > _pp["level"] + INVALIDATION_BUFFER_PTS):
                     break
@@ -12709,10 +12731,10 @@ def _simulator():
         st.session_state.pop("sim", None); st.rerun()
 
     if _pos is not None:
-        _lo = round(_pos["entry"] * 1.75, 2); _hi = round(_pos["entry"] * 2.00, 2)
+        _lo = round(_pos["entry"] * (1.80 if _pos["n"] == 1 else 1.50), 2); _hi = round(_pos["entry"] * 2.00, 2)
         _pct = ((_mark / _pos["entry"]) - 1) * 100 if _pos["entry"] else 0.0
         _tgt_txt = f" · target line {_pos['target']:.2f}" if _pos.get("target") is not None else ""
-        st.info(esc(f"📒 **Paper position:** {_pos['label']} × {_pos['n']} — in at ${_pos['entry']:.2f} · mark ≈ ${_mark:.2f} ({'+' if _pct >= 0 else ''}{_pct:.0f}%) · sell-half zone ${_lo:.2f}–${_hi:.2f}{_tgt_txt} · the idea breaks on a 15-minute close a full point back through {_pos['level']:.2f} (past {_pos['level'] - INVALIDATION_BUFFER_PTS if _pos['is_call'] else _pos['level'] + INVALIDATION_BUFFER_PTS:.2f}) · expires Friday."))
+        st.info(esc(f"📒 **Paper position:** {_pos['label']} × {_pos['n']} — in at ${_pos['entry']:.2f} · mark ≈ ${_mark:.2f} ({'+' if _pct >= 0 else ''}{_pct:.0f}%) · bank zone ${_lo:.2f}–${_hi:.2f}{_tgt_txt} · the idea breaks on a 15-minute close a full point back through {_pos['level']:.2f} (past {_pos['level'] - INVALIDATION_BUFFER_PTS if _pos['is_call'] else _pos['level'] + INVALIDATION_BUFFER_PTS:.2f}) · expires Friday."))
 
     # ── TRADE ANALYSIS (parity, 2026-11-07): the shared
     # momentum / volume / candle panel in the reference zone —
@@ -12748,8 +12770,8 @@ def _simulator():
         if _rank >= 4:
             st.success(esc(_sentence))
             if _rank == 4:
-                st.markdown(esc("**What to buy:** the exact contract on the scanner card directly below — buy that one, not a cheaper one and not a closer one. It is the Confirmation vehicle: 12–14 days out, ~0.40 delta, its premium fitted inside the $700–$900 budget under the $900 hard cap, and the card shows the day-7 clock and the prices where you sell half."))
-                st.markdown(esc("**When to sell (the red list above):** ① Fast pop — up 40% in the first two candles? Bank the scalp slice (about a third; with one contract, skip it — you can't split it). ② Price up 75–100%? Sell half. ③ Price reaches the target line? Sell the rest. ④ A 15-minute candle closes back through the line? Sell all — the idea is over. ⑤ Friday's close? Everything is sold. Nothing sleeps over the weekend."))
+                st.markdown(esc("**What to buy:** the exact contract on the scanner card directly below — buy that one, not a cheaper one and not a closer one. It is the Confirmation vehicle: 12–14 days out, ~0.40 delta, its premium fitted inside the $700–$900 budget under the $900 hard cap, and the card shows the day-7 clock and your bank prices."))
+                st.markdown(esc("**When to sell (the red list above):** ① Fast pop — up 40% in the first two candles? Bank the scalp slice (about a third; with one contract, skip it — you can't split it). ② Bank on the ladder: 1 contract sell all at +80–100%; 2+ sell half at +50%, half of what's left at +100%, runner rides. ③ Price reaches the target line? Sell the rest. ④ A 15-minute candle closes back through the line? Sell all — the idea is over. ⑤ Friday's close? Everything is sold. Nothing sleeps over the weekend."))
         elif _rank >= 2:
             st.warning(esc(_sentence))
         else:
@@ -12792,7 +12814,7 @@ def _simulator():
                 return True
             if _scalp is not None:
                 return True
-            return _mark is not None and _mark >= sim["pos"]["entry"] * 1.75
+            return _mark is not None and _mark >= sim["pos"]["entry"] * (1.80 if sim["pos"]["n"] == 1 else 1.50)
         # an open buy window (fresh or grace) is a decision point:
         # Play stops when it opens and never auto-advances out of it
         return _sv[0] == "BUY NOW" or _window
@@ -12871,7 +12893,7 @@ COURSES = {
              "The scanner names ONE contract, in three checks. **GOOD:** the ~0.40-delta strike just out of the money at 12–14 days out — close enough to move with SPY, far enough to stay affordable. **BETTER:** that strike fitted under the $900 hard cap — stepped one strike further out at a time until the premium fits the $700–$900 budget; if nothing fits, no contract is called. **BEST:** BETTER checked against the live chain — the busiest strike by open interest + volume near that delta, so it's easy to get in and out of.\n\n"
              "**In plain words:** direction from the lines, contract from the band, confidence from the crowd."),
             ("Lesson 5 — Managing the trade: bank into travel",
-             "Two rules run every position. **The profit rule:** at +75% to +100% profit, sell HALF the contracts and bank it. That first bank can return your whole stake — everything after it is playing with house money.\n\n"
+             "Two rules run every position. **The profit rule — the bank ladder:** 1 contract, sell it all at +80–100%. 2 contracts, sell 1 at +50% and the other at +100%. 3 or more, sell half at +50%, half of what's left at +100%, and let the runner ride. Banking early is the point — a winner you collected beats a bigger one you gave back.\n\n"
              "**Invalidation:** a 15-minute CLOSE a full point back through your entry level ends the idea. Not a scary candle, not a dip — a close. And a hard truth from the data: most confirmed breakouts do NOT travel all the way to the weekly target before invalidating (about 29% do). That's exactly why banking into the move beats holding out for the perfect exit."),
             ("Lesson 6 — Using the scanner: a tool, not a boss",
              "The scanner watches the same rules you just learned and names the contract when they all line up. When it stays silent on a day with a big move, that's usually the **premium gate** doing its job: the trigger fired, but the contracts were too expensive for the profile — so it holds its fire rather than forcing a bad ticket.\n\n"
@@ -12895,7 +12917,7 @@ COURSES = {
              "This system was back-tested, not just believed. From the pattern study (59 sessions of 15-minute data, two years of daily): failed-breakout flips are real and frequent; the capitulation bounce works ONLY when the VIX closes in the 20–25 zone, and only for one day; quiet narrow-range days tend to expand the next day, but the DIRECTION of that expansion is a coin flip; and overnight gap direction is a coin flip too.\n\n"
              "**The lesson:** trade confirmations, never tendencies. A tendency tells you when to pay attention — the close and the volume tell you when to act."),
             ("Lesson 3 — Weekly levels: thinking in campaigns",
-             "Daily lines (PDH/PDL) time your entries. The **weekly levels** — last week's high and low — are the profit targets the campaign aims at. A campaign is not one trade: it's a stake, a first bank that returns the stake, and a runner that rides on house money toward the weekly level.\n\n"
+             "Daily lines (PDH/PDL) time your entries. The **weekly levels** — last week's high and low — are the profit targets the campaign aims at. A campaign is not one trade: it's a stake, a first bank at +50%, and a runner that rides on house money toward the weekly level.\n\n"
              "Adds are allowed only when the thesis STRENGTHENS — a level reclaimed, volume confirming. Never add to rescue a losing idea: averaging into a broken thesis is how small losses become big ones."),
             ("Lesson 4 — Sitting tight: the Livermore lesson",
              "The hardest trade is the one you're already in. Livermore said men who can both be right and sit tight are uncommon — his fortune came from sitting through the boring middle of a move after entering at a pivotal point.\n\n"
@@ -12973,7 +12995,7 @@ def _how_to_trade():
     # above the guided panel and the scanner, where the decisions happen.
     # The wording is simple; the rules are the system's rules exactly:
     # buy only on a confirmation, the scanner's named contract, in band, at
-    # plan size; sell half at +75-100%, sell into the target, sell all on a
+    # plan size; bank on the ladder (+50% / +100%; 1 contract all at +80–100%), sell into the target, sell all on a
     # 15m close back through the line, everything sold by Friday's close.
     st.subheader("\U0001f4cb How to trade \u2014 the simple rules")
     st.caption(esc("Two lists. That is the whole job. Buy only from the green list. Sell only from the red list. If you are ever confused, come back to this card. The big banner at the top of the next section does the deciding for you \u2014 WAIT, WATCH, BUY NOW, or SELL NOW."))
@@ -13200,7 +13222,7 @@ def _process_walkthrough():
     summary on top. No line figure in the teaching copy — the board
     carries the number."""
     st.subheader("🧭 The Process — how to take a trade")
-    st.markdown(esc("**One breath:** Find the line of least resistance → pick the contract that fits your budget → enter on the trigger → scale out at 2× and 3×, let the runner ride → exit if the line of least resistance changes → write it down."))
+    st.markdown(esc("**One breath:** Find the line of least resistance → pick the contract that fits your budget → enter on the trigger → bank at +50% and +100%, let the runner ride → exit if the line of least resistance changes → write it down."))
     _steps = [
         ("Step 1 — Find the line of least resistance",
          "Open the app. The first thing you look at is the line of least resistance — the app shows it on the board.\n\n"
@@ -13226,11 +13248,11 @@ def _process_walkthrough():
          "👀 Where to look: 📈 Live Desk → PDH/PDL on the board; alerts come to chat."),
         ("Step 4 — Scale out as it pays you",
          "The moment you're filled, your exits are already decided:\n\n"
-         "- **At 2× your premium, sell half.** Paid $4.30? Half comes off at $8.60. Your original money is back in your pocket — everything after this is profit.\n"
-         "- **At 3× your premium, sell half of what's left.** Paid $4.30? Next sale at $12.90.\n"
-         "- **Let the last piece ride.** That's your runner — it stays on for the big move, because big moves are where the real money is.\n\n"
+         "- **1 contract: sell it all at +80–100%.** Paid $4.30? It comes off between $7.74 and $8.60. One contract can't be split, so collect the whole win.\n"
+         "- **2 contracts: sell 1 at +50%, the other at +100%.** Paid $4.30? First sale at $6.45, second at $8.60.\n"
+         "- **3 or more: sell half at +50%, half of what's left at +100%, let the last piece ride.** That's your runner — it stays on for the big move, because big moves are where the real money is.\n\n"
          "You're not trying to predict the top. You're getting paid in stages and letting the market prove how far it wants to go.",
-         "👀 Where to look: your broker app — set price alerts at your 2× and 3× marks."),
+         "👀 Where to look: your broker app — set price alerts at your +50% and +100% marks (1 contract: +80–100%)."),
         ("Step 5 — Exit if the line of least resistance changes",
          "Every trade has a point where you're simply wrong. Decide it before you enter, and honor it:\n\n"
          "- **Price closes the week back across the line against you** → the line of least resistance has changed, your thesis is dead, you exit. No hoping, no averaging down.\n"
@@ -13873,8 +13895,8 @@ def _anlz_render_analyzer(default_sym, default_crypto):
             f"Sell/invalidation: a close back through the governing line "
             f"{money(gov)}"
             + (f" (weekly close for SPY)" if sym == "SPY" else "")
-            + f"; money ladder 2× bank half, 3× bank half the rest, "
-              f"runner rides."))
+            + f"; money ladder: 1 contract all at +80–100%, 2+ half at "
+              f"+50%, half of what's left at +100%, runner rides."))
         _anlz_render_contract_quality(_best.get("Bid"), _ask, ranked,
                                         budget, side_letter,
                                         expiry_label, sym)
@@ -14137,7 +14159,7 @@ if st.button("🔄 Refresh live data"):
     st.session_state["tl_scroll_target"] = "desk_top"
     st.rerun()
 st.caption("Data auto-caches for about 2 minutes — the refresh button pulls the newest available numbers right now.")
-st.info(esc("🧭 **New here? Start with The Process** — the 6-step walkthrough (find the line of least resistance → pick what fits your budget → enter on the trigger → scale out 2×/3× → exit if the line changes → write it down) is at the top of the **📚 Education** tab. Switch views at the top of this page."))
+st.info(esc("🧭 **New here? Start with The Process** — the 6-step walkthrough (find the line of least resistance → pick what fits your budget → enter on the trigger → bank +50% / +100% → exit if the line changes → write it down) is at the top of the **📚 Education** tab. Switch views at the top of this page."))
 if not IS_SPY:
     st.info(esc(f"📈 **{SYM} — full desk.** Every signal reads the same way SPY does — liquidity pick, momentum meter, Market Phase, Long Game, pillars, Flip Watch, In-Trade Manager — drawn on this symbol's own lines ({'UTC days — crypto trades 24/7' if IS_CRYPTO else 'US session days'}; distances scale with price). Type SPY to go home."))
 
@@ -14453,9 +14475,10 @@ tick(); setInterval(tick, 1000);
                           f"price closes back across the governing line {_kill5:.2f}")
             _ladder5 = ""
             if _prem5:
-                _ladder5 = (f" Money exits: at **${_prem5*2:.2f}** (2× your entry) "
-                            f"sell half. At **${_prem5*3:.2f}** (3×) sell half of "
-                            f"what is left. Let the rest ride.")
+                _ladder5 = (f" Money exits: 1 contract sell all at **${_prem5*1.8:.2f}–${_prem5*2:.2f}** "
+                            f"(+80–100%). 2+ contracts: at **${_prem5*1.5:.2f}** (+50%) sell half; "
+                            f"at **${_prem5*2:.2f}** (+100%) sell half of what is left. "
+                            f"Let the runner ride.")
             st.markdown(esc(
                 "### 🪜 The 5 Steps — read top to bottom\n"
                 f"**STEP 1 — Which way?** {_emoji5} Line is "
@@ -14952,9 +14975,9 @@ tick(); setInterval(tick, 1000);
                 st.warning(esc(_lg_conf))
             st.markdown(esc(f"The governing {'weekly line 729.10' if IS_SPY else f'{SYM} PDH/PDL midpoint line'} points **{_lgside}** ({'CALLS only' if _lg_up else 'PUTS only'}): {SYM} at **{spot:.2f}**; the candidate strike **{_lgplan['strike']}** is **{_lgplan['distance_pts']:.1f} pts away**" + (", inside the 40–60 tier range." if _lgplan["in_band"] else " — outside the 40–60 tier range.")))
             if _lgplan["flips"]:
-                st.markdown(esc(f"**The flip ladder** — the premium marks that pay this position (profit on {_lgplan['contracts']} contract{'s' if _lgplan['contracts'] != 1 else ''}):"))
+                st.markdown(esc(f"**The bank ladder** — the premium marks that pay this position (profit on {_lgplan['contracts']} contract{'s' if _lgplan['contracts'] != 1 else ''}):"))
                 st.dataframe(pd.DataFrame([{"Premium mark": f"${_f['price']:.2f} ({_f['mult']:.2f}×)", "Position profit": f"{'+' if _f['profit'] >= 0 else '−'}${abs(_f['profit']):,.0f}"} for _f in _lgplan["flips"]]), hide_index=True, width="stretch")
-                st.markdown(esc(f"**Banking:** at **2×** sell {_lgplan['bank2_n']} and take the stake back" + (f" · at **3×** sell {_lgplan['bank3_n']} more" if _lgplan["bank3_n"] else "") + " · what is left rides as the runner — but **everything is out by the final week** before expiry. The flip is the exit; nobody plans to hold this to the touch or to expiry."))
+                st.markdown(esc(("**Banking:** 1 contract — sell it all at **+80–100%**" if _lgplan['contracts'] == 1 else f"**Banking:** at **+50%** sell {_lgplan['bank2_n']}" + (f" · at **+100%** sell {_lgplan['bank3_n']} more" if _lgplan["bank3_n"] else "") + " · what is left rides as the runner") + " — but **everything is out by the final week** before expiry. The flip is the exit; nobody plans to hold this to the touch or to expiry."))
             if _lgplan["ladder"]:
                 st.markdown(esc(f"**If the move comes** — model values at ~7 days elapsed ({_lgplan['dte'] - 7} days left), IV ramped up as price nears the strike. A model estimate, anchored to the entry premium's own implied vol ({_lgplan['iv_entry'] * 100:.0f}%):"))
                 st.dataframe(pd.DataFrame([{"If SPY reaches": f"{_r['level']:.0f}", "Modeled premium": f"${_r['premium']:.2f}", "Position profit": f"{'+' if _r['profit'] >= 0 else '−'}${abs(_r['profit']):,.0f}"} for _r in _lgplan["ladder"]]), hide_index=True, width="stretch")
@@ -15120,9 +15143,9 @@ tick(); setInterval(tick, 1000);
                 st.warning(esc("**The mark could not be priced right now** — the chain and the model both came back empty for your contract. The flip ladder below still runs off your entry; the mark retries on the next refresh."))
             st.markdown(esc(f"**Your {_lglbl}** — the strike sits **{_lgplan['distance_pts']:.1f} pts away** from SPY at **{spot:.2f}**" + (", inside the 40–60 tier range." if _lgplan["in_band"] else " — outside the 40–60 tier range; the card tracks the contract you bought, not the tier the frame would have picked.")))
             if _lgplan["flips"]:
-                st.markdown(esc(f"**The flip ladder** — the premium marks that pay this position, off **your ${_lgf_entry_f:.2f} entry** (profit on {_lgplan['contracts']} contract{_lgf_pl}):"))
+                st.markdown(esc(f"**The bank ladder** — the premium marks that pay this position, off **your ${_lgf_entry_f:.2f} entry** (profit on {_lgplan['contracts']} contract{_lgf_pl}):"))
                 st.dataframe(pd.DataFrame([{"Premium mark": f"${_f['price']:.2f} ({_f['mult']:.2f}×)", "Position profit": f"{'+' if _f['profit'] >= 0 else '−'}${abs(_f['profit']):,.0f}"} for _f in _lgplan["flips"]]), hide_index=True, width="stretch")
-                st.markdown(esc(f"**Banking:** at **2×** sell {_lgplan['bank2_n']} and take the stake back" + (f" · at **3×** sell {_lgplan['bank3_n']} more" if _lgplan["bank3_n"] else "") + " · what is left rides as the runner — but **everything is out by the final week** before expiry. The flip is the exit; nobody plans to hold this to the touch or to expiry."))
+                st.markdown(esc(("**Banking:** 1 contract — sell it all at **+80–100%**" if _lgplan['contracts'] == 1 else f"**Banking:** at **+50%** sell {_lgplan['bank2_n']}" + (f" · at **+100%** sell {_lgplan['bank3_n']} more" if _lgplan["bank3_n"] else "") + " · what is left rides as the runner") + " — but **everything is out by the final week** before expiry. The flip is the exit; nobody plans to hold this to the touch or to expiry."))
             if _lgplan["ladder"] and _lgplan["dte"] > 7:
                 st.markdown(esc(f"**If the move comes** — model values at ~7 days elapsed ({_lgplan['dte'] - 7} days left), IV ramped up as price nears the strike. A model estimate, anchored to your entry premium's own implied vol ({_lgplan['iv_entry'] * 100:.0f}%):"))
                 st.dataframe(pd.DataFrame([{"If SPY reaches": f"{_r['level']:.0f}", "Modeled premium": f"${_r['premium']:.2f}", "Position profit": f"{'+' if _r['profit'] >= 0 else '−'}${abs(_r['profit']):,.0f}"} for _r in _lgplan["ladder"]]), hide_index=True, width="stretch")
