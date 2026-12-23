@@ -108,14 +108,47 @@ def _tl_render_dark_mode_legibility():
         '[data-testid="stRadio"] label:has(input:checked){'
         'border-color:rgba(249,115,22,0.85) !important;'
         'box-shadow:0 0 10px rgba(239,68,68,0.35)}'
+        # Segmented controls render as stButtonGroup (React Aria
+        # toggle buttons), NOT stSegmentedControl — round 1's rule
+        # never matched, so unselected options stayed white with
+        # white labels in light theme (Alexander screenshot
+        # 2026-12-23 1:22 PM ET). Target the real DOM, both themes.
+        '[data-testid="stButtonGroup"],.stButtonGroup{'
+        'background:transparent !important}'
+        '[data-testid="stButtonGroup"] button,'
         '[data-testid="stSegmentedControl"] button,'
         '[data-testid="stTabs"] button{'
-        'background:#111a33 !important;color:#ffffff !important}'
+        'background:#111a33 !important;color:#ffffff !important;'
+        'border:1px solid rgba(148,163,184,0.45) !important}'
+        '[data-testid="stButtonGroup"] button *,'
+        '[data-testid="stSegmentedControl"] button *{'
+        'color:#ffffff !important;background:transparent !important}'
+        '[data-testid="stButtonGroup"] button[aria-pressed="true"],'
+        '[data-testid="stButtonGroup"] button[data-selected],'
+        '[data-testid="stButtonGroup"] button[data-selected="true"]{'
+        'background:linear-gradient(160deg,#2a0f16,#111a33) !important;'
+        'color:#ffffff !important;'
+        'border:1px solid rgba(239,68,68,0.85) !important;'
+        'box-shadow:0 0 10px rgba(239,68,68,0.35)}'
+        '[data-testid="stButtonGroup"] button:hover{'
+        'background:#16224a !important;color:#ffffff !important}'
         '[data-testid="stTabs"] button[aria-selected="true"]{'
         'color:#fbbf24 !important}'
-        '.stApp hr,[data-testid="stDivider"] hr{'
-        'border-color:rgba(249,115,22,0.45) !important;'
-        'background:rgba(249,115,22,0.45) !important}'
+        # Dividers + bridge iframes: the two thick white bars under
+        # Budget are the localStorage JS-bridge component iframes
+        # (white in light theme), not st.divider. Darken every
+        # iframe surface and declare dark color-scheme; hr stays a
+        # subtle orange line, never a white bar.
+        ':root,.stApp{color-scheme:dark !important}'
+        '.stApp iframe,[data-testid="stIFrame"],'
+        '[data-testid="stCustomComponentV1"] iframe{'
+        'background:#0e1117 !important;color-scheme:dark}'
+        '.stApp hr,[data-testid="stDivider"] hr,'
+        '[data-testid="stMarkdownContainer"] hr{'
+        'border:none !important;border-top:1px solid '
+        'rgba(249,115,22,0.45) !important;height:1px !important;'
+        'background:rgba(249,115,22,0.45) !important;'
+        'opacity:0.7 !important}'
         '[data-testid="stHeader"]{background:transparent !important}'
         '[data-testid="stSidebar"]{background:#0b1226 !important}'
         # Metric values render in child divs that escaped the
