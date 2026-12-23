@@ -27,21 +27,12 @@ def _tl_render_dark_mode_legibility():
         _theme = str(st.context.theme.type or "").lower()
     except Exception:
         _theme = ""
-    if _theme == "light":
-        # Light page must carry dark letters even if a prior dark
-        # session's CSS lingers (Alexander screenshot 2026-12-21:
-        # white-on-white labels/buttons).
-        st.markdown(
-            "<style>"
-            ".stApp,[data-testid='stAppViewContainer'],[data-testid='stMain'],section.main{background:#ffffff !important;color:#111827 !important}"
-            ".stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp h5,.stApp h6,.stApp p,.stApp li,.stApp label,.stApp summary,.stApp td,.stApp th{color:#111827 !important}"
-            "[data-testid='stMarkdownContainer'],[data-testid='stMarkdownContainer'] p,[data-testid='stMarkdownContainer'] li,[data-testid='stMarkdownContainer'] span,[data-testid='stCaptionContainer'],[data-testid='stCaptionContainer'] p,[data-testid='stWidgetLabel'] p,[data-testid='stMetricLabel'] p,[data-testid='stMetricValue']{color:#111827 !important}"
-            ".stApp input,.stApp textarea,.stApp select{color:#111827 !important;caret-color:#111827}"
-            ".stApp button p,.stApp button span{color:#111827 !important}"
-            "</style>", unsafe_allow_html=True)
-        return
-    if _theme != "dark":
-        return
+    # Theme-proof identity (Alexander, 2026-12-23): the Desk is a
+    # dark app in BOTH Streamlit themes (video look). Light theme
+    # previously left native widgets white with white text
+    # (screenshot 2026-12-23 1:18 PM ET: Symbol/Budget inputs and
+    # tab radios unreadable). So light falls through to the same
+    # dark rules below, plus dark widget surfaces.
     _rules = (
         '.stApp,[data-testid="stAppViewContainer"],'
         '[data-testid="stMain"],section.main{background:#0e1117 !important}' 
@@ -82,12 +73,76 @@ def _tl_render_dark_mode_legibility():
         '.ticker-yellow,.ticker-news{color:#1e293b !important}'
         '.ticker-news a{color:#1e293b !important}'
         '.ticker-black{color:#ffffff !important}'
+        # Dark widget surfaces in both themes (2026-12-23):
+        # inputs/selects/radios/buttons/dividers must never render
+        # as white boxes with white text in light theme.
+        '.stApp input,.stApp textarea,.stApp select{'
+        'background:#111a33 !important;color:#ffffff !important}'
+        '[data-testid="stTextInput"] div[data-baseweb="input"],'
+        '[data-testid="stNumberInput"] div[data-baseweb="input"],'
+        '[data-testid="stTextArea"] div[data-baseweb="textarea"],'
+        '[data-testid="stSelectbox"] div[data-baseweb="select"]>div,'
+        '[data-testid="stMultiSelect"] div[data-baseweb="select"]>div{'
+        'background:#111a33 !important;color:#ffffff !important;'
+        'border:1px solid rgba(249,115,22,0.55) !important}'
+        '[data-testid="stNumberInput"] button{'
+        'background:#111a33 !important;color:#ffffff !important}'
+        '[data-testid="stSelectbox"] svg,[data-testid="stMultiSelect"] svg{'
+        'fill:#ffffff !important;color:#ffffff !important}'
+        'div[data-baseweb="popover"] ul,div[data-baseweb="menu"]{'
+        'background:#111a33 !important;color:#ffffff !important}'
+        'div[data-baseweb="popover"] li{color:#ffffff !important}'
+        '.stButton>button,.stDownloadButton>button,'
+        '[data-testid="stFormSubmitButton"]>button{'
+        'background:linear-gradient(160deg,#0b1226,#111a33) !important;'
+        'color:#ffffff !important;'
+        'border:1px solid rgba(249,115,22,0.55) !important}'
+        '.stButton>button p,.stButton>button span,'
+        '.stDownloadButton>button p{color:#ffffff !important}'
+        '[data-testid="stRadio"] label{'
+        'background:linear-gradient(160deg,#0b1226,#111a33) !important;'
+        'border:1px solid rgba(148,163,184,0.45) !important;'
+        'border-radius:10px;padding:6px 10px}'
+        '[data-testid="stRadio"] label p,'
+        '[data-testid="stRadio"] label span{color:#ffffff !important}'
+        '[data-testid="stRadio"] label:has(input:checked){'
+        'border-color:rgba(249,115,22,0.85) !important;'
+        'box-shadow:0 0 10px rgba(239,68,68,0.35)}'
+        '[data-testid="stSegmentedControl"] button,'
+        '[data-testid="stTabs"] button{'
+        'background:#111a33 !important;color:#ffffff !important}'
+        '[data-testid="stTabs"] button[aria-selected="true"]{'
+        'color:#fbbf24 !important}'
+        '.stApp hr,[data-testid="stDivider"] hr{'
+        'border-color:rgba(249,115,22,0.45) !important;'
+        'background:rgba(249,115,22,0.45) !important}'
+        '[data-testid="stHeader"]{background:transparent !important}'
+        '[data-testid="stSidebar"]{background:#0b1226 !important}'
+        # Metric values render in child divs that escaped the
+        # parent color rule in light theme (Alexander screenshot
+        # 2026-12-23 1:19 PM ET: near-black values on navy cards).
+        # Force every descendant of label/value/delta white.
+        '[data-testid="stMetricLabel"],[data-testid="stMetricLabel"] *,'
+        '[data-testid="stMetricValue"],[data-testid="stMetricValue"] *,'
+        '[data-testid="stMetricDelta"],[data-testid="stMetricDelta"] *{'
+        'color:#f8fafc !important}'
+        '[data-testid="stTable"] td,[data-testid="stTable"] th,'
+        '[data-testid="stDataFrame"]{color:#f1f5f9 !important}'
+        '[data-testid="stCheckbox"] label p,'
+        '[data-testid="stToggle"] label p,'
+        '[data-testid="stSlider"] label p,'
+        '[data-testid="stDateInput"] input,'
+        '[data-testid="stTimeInput"] input{color:#ffffff !important}'
+        '[data-testid="stFileUploader"] section{'
+        'background:#111a33 !important;color:#ffffff !important}'
+        '[data-testid="stChatMessage"]{'
+        'background:linear-gradient(160deg,#0b1226,#111a33) !important;'
+        'color:#f1f5f9 !important}'
+        '[data-testid="stChatInput"] textarea{'
+        'background:#111a33 !important;color:#ffffff !important}'
     )
-    # Only when Streamlit itself reports dark. A system-dark phone
-    # with Streamlit in light mode must NOT get white letters on a
-    # white page (Alexander screenshot, 2026-12-17).
-    if _theme != "dark":
-        return
+    # Applied in both themes by design (see above): page bg is
+    # forced dark here, so white letters are never on white.
     _css = _rules
     st.markdown("<style>" + _css + "</style>",
                 unsafe_allow_html=True)
