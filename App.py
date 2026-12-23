@@ -7850,12 +7850,12 @@ def _tp_render_meter(sym, example_premium=None, example_label=""):
             '<div style="position:absolute;left:50%;top:0;width:2px;height:100%;background:rgba(255,255,255,0.75);"></div>'
             '<div style="position:absolute;left:75%;top:0;width:2px;height:100%;background:#fff;"></div>'
             '</div>'
-            '<div style="position:relative;height:1.1rem;font-size:0.74rem;opacity:0.85;margin-top:2px;white-space:nowrap;">'
+            '<div style="position:relative;height:1.1rem;font-size:0.68rem;opacity:0.85;margin-top:2px;white-space:nowrap;">'
             '<span style="position:absolute;left:50%;transform:translateX(-50%);">1× entry</span>'
             '<span style="position:absolute;left:75%;transform:translateX(-50%);font-weight:800;">'
-            + ('+80% sell all' if (armed and contracts == 1) else '+50% bank half') + '</span>'
+            + ('+80% sell all' if (armed and contracts == 1) else '+50% bank') + '</span>'
             '<span style="position:absolute;right:0;font-weight:800;">'
-            + ('+100%' if (armed and contracts == 1) else '+100% ½ of rest') + '</span>'
+            + ('+100%' if (armed and contracts == 1) else '+100% ½ rest') + '</span>'
             '</div></div>', unsafe_allow_html=True)
         if not armed:
             st.caption(esc("Example only, off the primary pick's premium — enter your fill (My Fill) or add a position and the meter arms to your contract: 1 contract sell all at +80–100%; 2+ half at +50%, half of what's left at +100%, runner rides."))
