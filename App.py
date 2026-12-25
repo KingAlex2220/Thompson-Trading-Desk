@@ -526,14 +526,14 @@ def _smax_ask_answer(q, sym, spot, pdh, pdl, gov, budget, private):
                 "and that call is Alexander's. The free helper you're using "
                 "stays free either way.")
     # --- scalp FIRST (before calls/puts) ---
-    if "scalp" in _q or _smax_has(_q, "day trade", "daytrade", "0dte"):
+    if "scalp" in _q or _smax_has(_q, "day trade", "daytrade", "0dte", "1dte"):
         _where = ("above PDH — scalp CALLS territory" if spot > pdh else
                   "below PDL — scalp PUTS territory" if spot < pdl else
                   "inside yesterday's box — NO SCALP, wait for a break")
         return (f"Scalp is intraday only, matching the bear/bull meter. "
                 f"{sym} at {spot:.2f} is {_where} (PDH {pdh:.2f} / PDL {pdl:.2f}). "
                 f"Trigger: retest of the level that holds. Out: 15m close back "
-                f"through it. 0DTE to weekly, scalp/day/swing only, flat by "
+                f"through it. 1DTE focus (0DTE to weekly shown), scalp/day/swing only, flat by "
                 f"close for scalp/day. That can differ from the weekly line — "
                 f"weekly direction is still {_side} at the {gov:.2f} line, and "
                 f"a scalp is never a Process trade.")
@@ -7584,7 +7584,7 @@ def _tp_meter_state(entry, mark, contracts=None):
 
 
 def _intraday_scalp_signal(sym, spot, box_lo, box_hi, gov_up):
-    """Condensed intraday scalp card + 0DTE-to-weekly chain
+    """Condensed intraday scalp card + 1DTE-focus chain (0DTE to weekly shown)
     (Alexander 2026-12-17). Matches bear/bull meter: above PDH
     scalp calls, below PDL scalp puts, inside no scalp. Strictly
     scalping/day/swing; NOT the weekly line signal."""
@@ -7607,8 +7607,8 @@ def _intraday_scalp_signal(sym, spot, box_lo, box_hi, gov_up):
             return
         _warn = " · ⚠ against weekly line — small" if _side != _gov else ""
         st.warning(esc(f"⚡ **INTRADAY SCALP — {sym}: {_side}** · {_line}{_warn} · "
-                       f"0DTE–weekly · scalp/day/swing only · NOT the weekly line signal (weekly: {_gov})"))
-        with st.expander(f"⚡ Scalp chain — {sym} {_side}, 0DTE to weekly"):
+                       f"1DTE focus · scalp/day/swing only · NOT the weekly line signal (weekly: {_gov})"))
+        with st.expander(f"⚡ Scalp chain — {sym} {_side}, 1DTE focus (0DTE to weekly shown)"):
             if not st.session_state.get(f"_scalp_chain_{sym}"):
                 if st.button("Load scalp chain", key=f"_scalp_chain_btn_{sym}"):
                     st.session_state[f"_scalp_chain_{sym}"] = True
@@ -7623,8 +7623,9 @@ def _intraday_scalp_signal(sym, spot, box_lo, box_hi, gov_up):
                 if _today <= _d <= _fri:
                     _exps.append((int(_e), _d))
             if not _exps:
-                st.caption(esc("No 0DTE–weekly expiries listed right now (chain may be closed/unavailable)."))
+                st.caption(esc("No scalp expiries (0DTE–weekly) listed right now (chain may be closed/unavailable)."))
                 return
+            _exps.sort(key=lambda _x: (0 if (_x[1] - _today).days == 1 else 1, _x[1]))
             for _ts, _d in _exps[:4]:
                 _c = _v3_load_options(sym, _ts)
                 _legs = (((_c or {}).get("options") or [{}])[0].get(
@@ -7642,7 +7643,7 @@ def _intraday_scalp_signal(sym, spot, box_lo, box_hi, gov_up):
                                       "Vol": _l.get("volume"), "OI": _l.get("openInterest")})
                 _rows.sort(key=lambda r: abs(float(r["Strike"][:-1]) - spot))
                 _dte = (_d - _today).days
-                st.markdown(esc(f"**{_d.strftime('%a %b %-d')}** ({'0DTE' if _dte == 0 else str(_dte) + ' DTE'}) — nearest strikes"))
+                st.markdown(esc(f"**{_d.strftime('%a %b %-d')}** ({'0DTE' if _dte == 0 else str(_dte) + ' DTE'}) — nearest strikes" + (" · ⚡ 1DTE focus" if _dte == 1 else "")))
                 if _rows:
                     _smax_sortable(pd.DataFrame(_rows[:8]), f"smax_scalp_chain_{sym}_{_ts}", "Delayed chain — confirm the live quote at your broker.")
                 else:
@@ -9012,12 +9013,12 @@ def _render_scalp_confirm(sym, bars, pivot_hi=None, pivot_lo=None,
     """15m scalp entry card (Alexander, 2026-12-18; ported to
     public Full Desk 2026-12-20 at his direction): Candle 1
     closes beyond the line, Candle 2 holds beyond, ENTER on the
-    open of Candle 3. Optimal 9:45-11:30 AM ET, 0DTE. Same for
+    open of Candle 3. Optimal 9:45-11:30 AM ET, 1DTE. Same for
     fakeout/reversal. Scalp only, NOT the weekly line signal."""
     try:
         sig = _analyzer_confirm_state(bars, pivot_hi, pivot_lo, pdh, pdl)
         _gov = None if gov_up is None else ("CALLS" if gov_up else "PUTS")
-        _tail = ("0DTE · optimal entry 9:45–11:30 AM ET · "
+        _tail = ("1DTE · optimal entry 9:45–11:30 AM ET · "
                  "scalp only · NOT the weekly line signal"
                  + (f" (weekly: {_gov})" if _gov else ""))
         # Always-visible entry rules (Alexander, 2026-12-19): the
@@ -9026,7 +9027,7 @@ def _render_scalp_confirm(sym, bars, pivot_hi=None, pivot_lo=None,
         # no fetch -- speed safe.
         _rules = ("⚡ **15m Scalp Entry Rules:** Candle 1 closes "
                   "beyond line → Candle 2 holds beyond → ENTER open "
-                  "Candle 3 · Optimal 9:45-11:30 AM ET · 0DTE · "
+                  "Candle 3 · Optimal 9:45-11:30 AM ET · 1DTE focus · "
                   "Fakeout/reversal same rules other way · Close "
                   "back through = invalid.")
         status = sig.get("status")
@@ -9044,7 +9045,7 @@ def _render_scalp_confirm(sym, bars, pivot_hi=None, pivot_lo=None,
                 f"⚪ **NO CONFIRMED SIGNAL — {sym} scalp** · "
                 f"Entry rules: Candle 1 closes beyond the line, "
                 f"Candle 2 holds beyond it, ENTER on the open of "
-                f"Candle 3 (0DTE, optimal 9:45–11:30 AM ET); "
+                f"Candle 3 (1DTE, optimal 9:45–11:30 AM ET); "
                 f"a poke through then close back inside = "
                 f"FAKEOUT/REVERSAL, same rules the other way"
                 + (f" · Watch: {' · '.join(_watch)}" if _watch else "")
@@ -13577,14 +13578,14 @@ def _analyzer_confirm_state(bars, pivot_hi=None, pivot_lo=None,
     resistance (15m pivot high/low or PDH/PDL) = CONFIRMED,
     awaiting hold. Candle 2 must HOLD beyond the line (close
     beyond) = HOLD CONFIRMED. ENTER on the OPEN of Candle 3.
-    Optimal entry 9:45-11:30 AM ET on a 0DTE option. The signal
+    Optimal entry 9:45-11:30 AM ET on a 1DTE option. The signal
     is good through the entry candle (Candle 3) and EXPIRES at
     its close -- the two-candle validity: Candle 2 hold + Candle 3
     entry. A 15m close back through the line INVALIDATES it.
     FAKEOUT/REVERSAL mirror: Candle 1 pokes through a level then
     closes back inside (trapped traders); Candle 2 must hold on
     the reversal side; enter Candle 3 open, same optimal window
-    and 0DTE. Latest event (confirmed or fakeout) wins. Returns
+    and 1DTE. Latest event (confirmed or fakeout) wins. Returns
     a dict; status is one of confirmed / hold_confirmed /
     entry_window / expired / invalidated / none."""
     import math as _math
