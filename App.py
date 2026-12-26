@@ -1783,8 +1783,7 @@ def _gate_render_admin_panel():
 
 # ================= THOMPSON HOUSE ADS (Alexander, 2026-12-26) =================
 # Cross-promotion of Alexander's own products. One quiet slot in the
-# footer / free teaser only — never in signal, scalp or line areas.
-# Per-session rotation. Chess Academy is Wave 3 / invite-only /
+# VERY TOP of the app (Alexander, 2026-12-26), JS self-rotating. Chess Academy is Wave 3 / invite-only /
 # unannounced: DORMANT (enabled False) until Alexander flips it on.
 _HOUSE_ADS = [
     {"id": "tfragrances", "enabled": True, "bg": "linear-gradient(135deg,#3a0d12,#7a1622)",
@@ -1806,35 +1805,105 @@ _HOUSE_ADS = [
 ]
 
 def _render_house_ad():
-    """One dismissible house-ad banner; rotates every 8 seconds."""
+    """One dismissible house-ad banner at the very top; JS rotates
+    every 8 seconds in the browser, no interaction/rerun needed."""
     try:
         if st.session_state.get("house_ad_dismissed"):
             return
-        ads = [a for a in _HOUSE_ADS if a.get("enabled") and a.get("url")]
+        ads = [{k: (v.replace("&#36;", "$") if isinstance(v, str) else v)
+                for k, v in a.items()}
+               for a in _HOUSE_ADS if a.get("enabled") and a.get("url")]
         if not ads:
             return
-        # Time-based rotation: advances every 8 seconds on each rerun
-        # (Desk auto-refresh / any interaction), so it visibly cycles.
-        ad = ads[int(time.time() // 8) % len(ads)]
-        st.divider()
-        col_ad, col_x = st.columns([12, 1])
-        with col_ad:
-            st.markdown(
-                f'<div style="background:{ad["bg"]};border:1px solid rgba(212,175,55,.45);'
-                f'border-radius:16px;padding:1rem 1.2rem;color:#f7f1df">'
-                f'<div style="font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;opacity:.75">{ad["tag"]}</div>'
-                f'<div style="font-size:1.25rem;font-weight:700;margin:.25rem 0">{ad["title"]}</div>'
-                f'<div style="font-size:.92rem;opacity:.92">{ad["copy"]}</div>'
-                f'<a href="{ad["url"]}" target="_blank" rel="noopener" '
-                f'style="display:inline-block;margin-top:.6rem;background:#d4af37;color:#0b1e3a;'
-                f'border-radius:999px;padding:.35rem 1rem;font-weight:700;text-decoration:none">{ad["cta"]} \u2192</a></div>',
-                unsafe_allow_html=True)
-        with col_x:
-            if st.button("\u2715", key="house_ad_dismiss", help="Hide this banner"):
-                st.session_state["house_ad_dismissed"] = True
-                st.rerun()
+        ads_json = json.dumps(ads)
+        components.html(
+            """
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0;
+      font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body { background: transparent; overflow: hidden; }
+  #ha { position: relative; border: 1px solid rgba(212,175,55,.45);
+        border-radius: 16px; padding: .85rem 2.4rem .85rem 1.2rem;
+        color: #f7f1df; margin: .6rem 0; transition: opacity .45s ease; }
+  #ha.fade { opacity: 0; }
+  #ha-tag { font-size: .68rem; letter-spacing: .14em;
+            text-transform: uppercase; opacity: .75; }
+  #ha-title { font-size: 1.25rem; font-weight: 700; margin: .25rem 0; }
+  #ha-copy { font-size: .92rem; opacity: .92; }
+  #ha-cta { display: inline-block; margin-top: .6rem; background: #d4af37;
+            color: #0b1e3a; border-radius: 999px; padding: .35rem 1rem;
+            font-weight: 700; text-decoration: none; }
+  #ha-x { position: absolute; top: .45rem; right: .7rem; background: none;
+          border: none; color: #f7f1df; opacity: .8; font-size: 1rem;
+          cursor: pointer; padding: .2rem; }
+  #ha-dots { position: absolute; bottom: .55rem; right: .9rem; }
+  #ha-dots button { width: 8px; height: 8px; border-radius: 50%;
+                    border: none; margin-left: 5px; padding: 0;
+                    background: rgba(247,241,223,.35); cursor: pointer; }
+  #ha-dots button.on { background: #d4af37; }
+</style>
+<div id="ha">
+  <button id="ha-x" title="Hide this banner" aria-label="Hide this banner">&#10005;</button>
+  <div id="ha-tag"></div>
+  <div id="ha-title"></div>
+  <div id="ha-copy"></div>
+  <a id="ha-cta" target="_blank" rel="noopener"></a>
+  <div id="ha-dots"></div>
+</div>
+<script>
+  var ADS = __ADS_JSON__;
+  var idx = Math.floor(Date.now() / 8000) % ADS.length;
+  var ha = document.getElementById("ha");
+  var dots = document.getElementById("ha-dots");
+  ADS.forEach(function (_, i) {
+    var d = document.createElement("button");
+    d.setAttribute("aria-label", "Show banner " + (i + 1));
+    d.onclick = function () { show(i); restart(); };
+    dots.appendChild(d);
+  });
+  function paint() {
+    var ad = ADS[idx];
+    ha.style.background = ad.bg;
+    document.getElementById("ha-tag").textContent = ad.tag;
+    document.getElementById("ha-title").textContent = ad.title;
+    document.getElementById("ha-copy").textContent = ad.copy;
+    var cta = document.getElementById("ha-cta");
+    cta.textContent = ad.cta + " \u2192";
+    cta.href = ad.url;
+    for (var i = 0; i < dots.children.length; i++)
+      dots.children[i].className = (i === idx) ? "on" : "";
+  }
+  function show(i) {
+    ha.classList.add("fade");
+    setTimeout(function () {
+      idx = ((i % ADS.length) + ADS.length) % ADS.length;
+      paint();
+      ha.classList.remove("fade");
+    }, 450);
+  }
+  var timer = null;
+  function restart() {
+    if (timer) clearInterval(timer);
+    timer = setInterval(function () { show(idx + 1); }, 8000);
+  }
+  document.getElementById("ha-x").onclick = function () {
+    if (timer) clearInterval(timer);
+    ha.style.display = "none";
+    try { window.frameElement.style.height = "0px"; } catch (e) {}
+  };
+  paint();
+  restart();
+</script>
+""".replace("__ADS_JSON__", ads_json),
+            height=240, scrolling=False)
     except Exception:
         pass  # a house ad must never break the desk
+
+# House banner at the VERY TOP (Alexander, 2026-12-26): this call runs
+# before the gate/teaser and before the Live Desk render flow, so the
+# banner is the first visible element on teaser and desk alike. The
+# face-off splash overlay (fixed, z-index 99999) still plays over it.
+_render_house_ad()
 
 def _sub_render_teaser(lock_message=""):
     """What logged-out / non-paying visitors see: the bear/bull
@@ -1882,7 +1951,6 @@ def _sub_render_teaser(lock_message=""):
     st.caption("The Thompson Trading Desk · Education and information only "
                "— not trade instructions. Entries and exits are "
                "always your manual call.")
-    _render_house_ad()
 
 
 def _sub_gate():
@@ -16017,5 +16085,3 @@ if not _BEGINNER:
 if not bars:
     st.info("No bars loaded — check back during market hours.")
 
-# House ad — footer of Live Desk only (never signal areas).
-_render_house_ad()
