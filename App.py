@@ -1780,6 +1780,63 @@ def _gate_render_admin_panel():
                 st.error("Could not extend that member.")
 
 
+
+# ================= THOMPSON HOUSE ADS (Alexander, 2026-12-26) =================
+# Cross-promotion of Alexander's own products. One quiet slot in the
+# footer / free teaser only — never in signal, scalp or line areas.
+# Per-session rotation. Chess Academy is Wave 3 / invite-only /
+# unannounced: DORMANT (enabled False) until Alexander flips it on.
+_HOUSE_ADS = [
+    {"id": "tfragrances", "enabled": True, "bg": "linear-gradient(135deg,#3a0d12,#7a1622)",
+     "tag": "From Thompson · T Fragrances",
+     "title": "Don\u2019t just wear it. Make an impression!",
+     "copy": "100% pure fragrance oil \u2014 no alcohol, no water, ever. 8\u201312 hour wear. Samples &#36;5, bottles &#36;1/ml.",
+     "cta": "Shop T Fragrances", "url": "https://tfragrance.streamlit.app/"},
+    {"id": "book", "enabled": True, "bg": "linear-gradient(135deg,#10231c,#1d4a38)",
+     "tag": "From Thompson · The Book",
+     "title": "Evidence Over Anticipation",
+     "copy": "16 trading lessons, tested on SPY and built into a system. Kindle &#36;9.99, free with Kindle Unlimited; paperback &#36;19.99.",
+     "cta": "Get the book", "url": "https://a.co/d/0dGO44G4"},
+    # DORMANT until Wave 3 announcement — flip enabled to True then.
+    {"id": "chess", "enabled": False, "bg": "linear-gradient(135deg,#0a1633,#1b2f63)",
+     "tag": "From Thompson · Thompson Chess Academy",
+     "title": "Learn the why of chess",
+     "copy": "Lessons, puzzles and a coach that teaches plans, motifs and traps. Free to play.",
+     "cta": "Enter the Academy", "url": ""},
+]
+
+def _render_house_ad():
+    """One dismissible house-ad banner; rotates per session."""
+    try:
+        if st.session_state.get("house_ad_dismissed"):
+            return
+        ads = [a for a in _HOUSE_ADS if a.get("enabled") and a.get("url")]
+        if not ads:
+            return
+        if "house_ad_idx" not in st.session_state:
+            import random as _ha_random
+            st.session_state["house_ad_idx"] = _ha_random.randrange(len(ads))
+        ad = ads[st.session_state["house_ad_idx"] % len(ads)]
+        st.divider()
+        col_ad, col_x = st.columns([12, 1])
+        with col_ad:
+            st.markdown(
+                f'<div style="background:{ad["bg"]};border:1px solid rgba(212,175,55,.45);'
+                f'border-radius:16px;padding:1rem 1.2rem;color:#f7f1df">'
+                f'<div style="font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;opacity:.75">{ad["tag"]}</div>'
+                f'<div style="font-size:1.25rem;font-weight:700;margin:.25rem 0">{ad["title"]}</div>'
+                f'<div style="font-size:.92rem;opacity:.92">{ad["copy"]}</div>'
+                f'<a href="{ad["url"]}" target="_blank" rel="noopener" '
+                f'style="display:inline-block;margin-top:.6rem;background:#d4af37;color:#0b1e3a;'
+                f'border-radius:999px;padding:.35rem 1rem;font-weight:700;text-decoration:none">{ad["cta"]} \u2192</a></div>',
+                unsafe_allow_html=True)
+        with col_x:
+            if st.button("\u2715", key="house_ad_dismiss", help="Hide this banner"):
+                st.session_state["house_ad_dismissed"] = True
+                st.rerun()
+    except Exception:
+        pass  # a house ad must never break the desk
+
 def _sub_render_teaser(lock_message=""):
     """What logged-out / non-paying visitors see: the bear/bull
     face-off, the Process pitch, code entry, and the plans. No desk
@@ -1826,6 +1883,7 @@ def _sub_render_teaser(lock_message=""):
     st.caption("The Thompson Trading Desk · Education and information only "
                "— not trade instructions. Entries and exits are "
                "always your manual call.")
+    _render_house_ad()
 
 
 def _sub_gate():
@@ -15960,3 +16018,5 @@ if not _BEGINNER:
 if not bars:
     st.info("No bars loaded — check back during market hours.")
 
+# House ad — footer of Live Desk only (never signal areas).
+_render_house_ad()
