@@ -1806,17 +1806,16 @@ _HOUSE_ADS = [
 ]
 
 def _render_house_ad():
-    """One dismissible house-ad banner; rotates per session."""
+    """One dismissible house-ad banner; rotates every 8 seconds."""
     try:
         if st.session_state.get("house_ad_dismissed"):
             return
         ads = [a for a in _HOUSE_ADS if a.get("enabled") and a.get("url")]
         if not ads:
             return
-        if "house_ad_idx" not in st.session_state:
-            import random as _ha_random
-            st.session_state["house_ad_idx"] = _ha_random.randrange(len(ads))
-        ad = ads[st.session_state["house_ad_idx"] % len(ads)]
+        # Time-based rotation: advances every 8 seconds on each rerun
+        # (Desk auto-refresh / any interaction), so it visibly cycles.
+        ad = ads[int(time.time() // 8) % len(ads)]
         st.divider()
         col_ad, col_x = st.columns([12, 1])
         with col_ad:
