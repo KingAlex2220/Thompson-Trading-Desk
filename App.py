@@ -8951,7 +8951,10 @@ def _tl_render_pivot_timers():
         prefix = ("" if state["in_session"]
                   else "Market closed — first ")
         html = (
-            "<div style=\"font-family:-apple-system,'Segoe UI',"
+            "<style>html,body{margin:0;padding:0;height:100%;"
+            "background:#0e1117 !important;overflow:hidden}</style>"
+            "<div style=\"box-sizing:border-box;height:100%;margin:0;"
+            "font-family:-apple-system,'Segoe UI',"
             "Roboto,sans-serif;color:#FAFAFA;background:#1B1F27;"
             "border:1px solid #2A2E37;border-radius:10px;"
             "padding:8px 14px;font-size:14px;line-height:1.5;\">"
@@ -9013,7 +9016,7 @@ def _tl_render_pivot_timers():
             "if(a)a.textContent='';}"
             "tlTick();setInterval(tlTick,1000);"
             "</script>")
-        components.html(html, height=58, scrolling=False)
+        components.html(html, height=72, scrolling=False)
     except Exception:
         pass
 
