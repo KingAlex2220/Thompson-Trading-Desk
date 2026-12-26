@@ -1788,18 +1788,18 @@ def _gate_render_admin_panel():
 # unannounced: DORMANT (enabled False) until Alexander flips it on.
 _HOUSE_ADS = [
     {"id": "tfragrances", "enabled": True, "bg": "linear-gradient(135deg,#3a0d12,#7a1622)",
-     "tag": "From Thompson · T Fragrances",
+     "tag": "T Fragrances",
      "title": "Don\u2019t just wear it. Make an impression!",
      "copy": "100% pure fragrance oil \u2014 no alcohol, no water, ever. 8\u201312 hour wear. Samples &#36;5, bottles &#36;1/ml.",
      "cta": "Shop T Fragrances", "url": "https://tfragrance.streamlit.app/"},
     {"id": "book", "enabled": True, "bg": "linear-gradient(135deg,#10231c,#1d4a38)",
-     "tag": "From Thompson · The Book",
+     "tag": "The Book",
      "title": "Evidence Over Anticipation",
      "copy": "16 trading lessons, tested on SPY and built into a system. Kindle &#36;9.99, free with Kindle Unlimited; paperback &#36;19.99.",
      "cta": "Get the book", "url": "https://a.co/d/0dGO44G4"},
     # DORMANT until Wave 3 announcement — flip enabled to True then.
     {"id": "chess", "enabled": False, "bg": "linear-gradient(135deg,#0a1633,#1b2f63)",
-     "tag": "From Thompson · Thompson Chess Academy",
+     "tag": "Thompson Chess Academy",
      "title": "Learn the why of chess",
      "copy": "Lessons, puzzles and a coach that teaches plans, motifs and traps. Free to play.",
      "cta": "Enter the Academy", "url": ""},
