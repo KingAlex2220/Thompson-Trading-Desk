@@ -1821,10 +1821,13 @@ def _render_house_ad():
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0;
       font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  body { background: transparent; overflow: hidden; }
-  #ha { position: relative; border: 1px solid rgba(212,175,55,.45);
+  html, body { margin: 0; padding: 0; height: 100%;
+               background: transparent; overflow: hidden; }
+  #ha { position: relative; box-sizing: border-box; height: 100%;
+        min-height: 100%; margin: 0;
+        border: 1px solid rgba(212,175,55,.45);
         border-radius: 16px; padding: .85rem 2.4rem .85rem 1.2rem;
-        color: #f7f1df; margin: .6rem 0; transition: opacity .45s ease; }
+        color: #f7f1df; transition: opacity .45s ease; }
   #ha.fade { opacity: 0; }
   #ha-tag { font-size: .68rem; letter-spacing: .14em;
             text-transform: uppercase; opacity: .75; }
@@ -1864,6 +1867,8 @@ def _render_house_ad():
   function paint() {
     var ad = ADS[idx];
     ha.style.background = ad.bg;
+    document.documentElement.style.background = ad.bg;
+    document.body.style.background = ad.bg;
     document.getElementById("ha-tag").textContent = ad.tag;
     document.getElementById("ha-title").textContent = ad.title;
     document.getElementById("ha-copy").textContent = ad.copy;
