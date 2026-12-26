@@ -1385,12 +1385,15 @@ def _gate_render_code_claim():
         st.success("You're in! Your personal access code — save it now, "
                    "it is shown only once:")
         st.code(code)
+        if _gate_send_code_email(email, code, replacement=False):
+            st.info("We also emailed this code to " + email
+                    + " — check spam/junk if you do not see it.")
         st.write("Enter it with your email under Member access above "
                  "to unlock the full app.")
 
 
-def _gate_send_code_email(email, code):
-    """Email a reissued code to the address on file only.
+def _gate_send_code_email(email, code, replacement=True):
+    """Email an issued/reissued code to the address on file only.
     Uses optional [thompson] smtp_* secrets (Brevo). Returns True
     only if the mail actually sent."""
     try:
@@ -1405,15 +1408,19 @@ def _gate_send_code_email(email, code):
         import smtplib
         from email.message import EmailMessage
         msg = EmailMessage()
-        msg["Subject"] = ("Your new Thompson Trading Desk access code")
+        msg["Subject"] = (
+            "Your new Thompson Trading Desk access code" if replacement
+            else "Your Thompson Trading Desk access code")
         msg["From"] = sender
         msg["To"] = email
         msg.set_content(
-            "You asked for a replacement access code.\n\n"
-            "Your new personal code is:\n\n" + code + "\n\n"
-            "Your old code no longer works. Enter this code with "
-            "your email under Member access at "
-            "https://thompsontradingdesk.streamlit.app to unlock "
+            ("You asked for a replacement access code.\n\n"
+             if replacement else
+             "Welcome to the Thompson Trading Desk.\n\n")
+            + "Your personal code is:\n\n" + code + "\n\n"
+            + ("Your old code no longer works. " if replacement else "")
+            + "Enter this code with your email under Member access at "
+            "https://thompsontradingdesk.com to unlock "
             "the app. Keep it private — it is tied to your email.\n\n"
             "Did not ask for this? Reply to this email and we will "
             "secure your account.\n\n"
@@ -1746,6 +1753,16 @@ def _gate_render_admin_panel():
                 st.success(f"Code for {new_email} — copy it now, it "
                            "will not be shown again:")
                 st.code(code)
+                if _gate_send_code_email(new_email, code,
+                                         replacement=False):
+                    st.info("Auto-emailed to " + new_email
+                            + " — check spam/junk if needed.")
+                else:
+                    st.warning(
+                        "Auto-email did not send ("
+                        + str(st.session_state.get("_smtp_last_error")
+                              or "SMTP secrets not set")
+                        + "). Send the code above yourself.")
             except Exception:
                 st.error("Could not save that member to Supabase.")
     if members:
