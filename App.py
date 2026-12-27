@@ -2206,6 +2206,8 @@ def _chat_render():
                     (email.split("@")[0][:24] if email else "Member"))
     name = st.text_input("Display name", value=default_name,
                          max_chars=40, key="chat_name")
+    if st.session_state.pop("chat_clear_body", False):
+        st.session_state["chat_body"] = ""
     body = st.text_area("Share an idea…", max_chars=500,
                         key="chat_body")
     if st.button("Send", type="primary", use_container_width=True,
@@ -2232,7 +2234,7 @@ def _chat_render():
                        "moment.")
             return
         st.session_state["chat_last_post"] = time.time()
-        st.session_state["chat_body"] = ""
+        st.session_state["chat_clear_body"] = True
         st.rerun()
 
 
