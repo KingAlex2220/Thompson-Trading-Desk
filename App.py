@@ -2030,6 +2030,212 @@ def _render_watch_videos():
         st.rerun()
     st.caption(esc("Break. Hold. Enter candle 3 — bank +50% / +100%, one runner rides. Same method for the longer-term trade too."))
 
+
+# ---- Desk Chat (Alexander, 2026-12-26; Justin's suggestion) ----
+# Member-only community chat. Messages live in Supabase table
+# chat_messages; mutes in chat_mutes. Both are reached server-side
+# with the service key only (RLS on, no anon policies). If the
+# tables do not exist yet the room fails safe with a setup note —
+# it never crashes the desk and never opens to non-members.
+
+_CHAT_GUIDELINES = (
+    "**Community guidelines**\n\n"
+    "1. **Education only.** Share ideas and what you are seeing — "
+    "never tell anyone what to buy or sell. Nothing here is "
+    "financial advice.\n"
+    "2. **No pumps, no hype.** No profit claims, no guaranteed "
+    "outcomes, no selling signals or courses.\n"
+    "3. **No spam or links.** No promotions, referral links, or "
+    "outside groups.\n"
+    "4. **Keep private info private.** No emails, phone numbers, "
+    "account details, or access codes — yours or anyone else's.\n"
+    "5. **Respect each other.** Disagree with ideas, not people. "
+    "No harassment or hate speech.\n"
+    "6. **Your trades, your decisions.** The Desk teaches a "
+    "process; every entry and exit is your own manual call.\n\n"
+    "Breaking these can mean messages removed, chat muted, or "
+    "membership ended.")
+
+
+def _chat_url(table, query=""):
+    base = _sub_secret("supabase", "url").rstrip("/")
+    return f"{base}/rest/v1/{table}{query}"
+
+
+def _chat_fetch(limit=50):
+    rows = _sub_http_json(
+        _chat_url("chat_messages",
+                  "?select=id,email,display_name,body,created_at,"
+                  "is_owner,reported"
+                  f"&deleted=eq.false&order=created_at.desc"
+                  f"&limit={int(limit)}"),
+        headers=_member_headers())
+    return list(reversed(rows)) if isinstance(rows, list) else []
+
+
+def _chat_post(email, name, body, is_owner):
+    _sub_http_json(
+        _chat_url("chat_messages"),
+        payload={"email": email, "display_name": name,
+                 "body": body, "is_owner": bool(is_owner)},
+        method="POST",
+        headers=_member_headers({"Prefer": "return=minimal"}))
+
+
+def _chat_patch(msg_id, fields):
+    q = urllib.parse.quote(str(msg_id), safe="")
+    _sub_http_json(
+        _chat_url("chat_messages", f"?id=eq.{q}"),
+        payload=fields, method="PATCH",
+        headers=_member_headers({"Prefer": "return=minimal"}))
+
+
+def _chat_muted_until(email):
+    q = urllib.parse.quote(str(email or "").strip().lower(), safe="")
+    rows = _sub_http_json(
+        _chat_url("chat_mutes",
+                  f"?email=eq.{q}&select=muted_until&limit=1"),
+        headers=_member_headers())
+    if isinstance(rows, list) and rows:
+        return _sub_parse_ts(rows[0].get("muted_until"))
+    return None
+
+
+def _chat_mute(email, days=7):
+    until = datetime.now(ZoneInfo("UTC")) + timedelta(days=days)
+    _sub_http_json(
+        _chat_url("chat_mutes"),
+        payload={"email": str(email).strip().lower(),
+                 "muted_until": until.isoformat()},
+        method="POST",
+        headers=_member_headers(
+            {"Prefer": "resolution=merge-duplicates,return=minimal"}))
+
+
+def _chat_blocked_reason(body):
+    low = str(body or "").lower()
+    if "http://" in low or "https://" in low or "www." in low:
+        return "Links are not allowed in Desk Chat."
+    if "@" in low and "." in low.split("@")[-1]:
+        return "Email addresses are not allowed in Desk Chat."
+    if "desk-" in low:
+        return "Never share an access code in Desk Chat."
+    return ""
+
+
+def _chat_render():
+    st.subheader("💬 Desk Chat")
+    st.caption("Members only · ideas, not advice · "
+               "your trades, your decisions")
+    email = str(st.session_state.get("sub_email") or "").strip().lower()
+    is_admin = _gate_is_admin_session()
+    is_owner = is_admin or _sub_is_admin(email)
+    if not email and not is_admin:
+        st.info("Unlock with your member code to join the chat.")
+        return
+    with st.expander("📌 Community guidelines — read first",
+                     expanded=not st.session_state.get(
+                         "chat_guidelines_ok")):
+        st.markdown(_CHAT_GUIDELINES)
+        if not st.session_state.get("chat_guidelines_ok"):
+            if st.button("I agree — join Desk Chat", type="primary",
+                         use_container_width=True,
+                         key="chat_agree"):
+                st.session_state["chat_guidelines_ok"] = True
+                st.rerun()
+            return
+    try:
+        messages = _chat_fetch()
+    except Exception:
+        st.info("Desk Chat is being set up — check back shortly. "
+                "Everything else on the Desk works as normal.")
+        return
+    if st.button("↻ Refresh chat", key="chat_refresh"):
+        st.rerun()
+    if not messages:
+        st.write("No messages yet. Start the conversation — "
+                 "what are you seeing today?")
+    for m in messages:
+        when = _sub_parse_ts(m.get("created_at"))
+        stamp = (when.astimezone(ZoneInfo("America/New_York"))
+                 .strftime("%-I:%M %p ET") if when else "")
+        owner = bool(m.get("is_owner"))
+        name = str(m.get("display_name") or "Member")[:40]
+        with st.chat_message("assistant" if owner else "user"):
+            st.markdown(
+                ("**" + name + "**"
+                 + (" · Owner" if owner else "")
+                 + (f" · {stamp}" if stamp else "")
+                 + (" · ⚠️ reported" if m.get("reported")
+                    and is_admin else "")))
+            st.write(str(m.get("body") or "")[:500])
+            cols = st.columns(3)
+            if cols[0].button("Report", key=f"chat_rep_{m.get('id')}"):
+                try:
+                    _chat_patch(m.get("id"), {"reported": True})
+                    st.success("Reported. Thank you.")
+                except Exception:
+                    st.warning("Could not report just now.")
+            if is_admin and cols[1].button(
+                    "Delete", key=f"chat_del_{m.get('id')}"):
+                try:
+                    _chat_patch(m.get("id"), {"deleted": True})
+                    st.rerun()
+                except Exception:
+                    st.warning("Could not delete just now.")
+            if is_admin and m.get("email") and cols[2].button(
+                    "Mute 7d", key=f"chat_mute_{m.get('id')}"):
+                try:
+                    _chat_mute(m.get("email"), 7)
+                    st.success("Muted for 7 days.")
+                except Exception:
+                    st.warning("Could not mute just now.")
+    muted_until = None
+    if email and not is_owner:
+        try:
+            muted_until = _chat_muted_until(email)
+        except Exception:
+            muted_until = None
+    if muted_until and datetime.now(ZoneInfo("UTC")) < muted_until:
+        st.warning("You are muted in Desk Chat until "
+                   + muted_until.astimezone(
+                       ZoneInfo("America/New_York")
+                   ).strftime("%B %-d, %Y") + ".")
+        return
+    default_name = ("Alexander" if is_owner else
+                    (email.split("@")[0][:24] if email else "Member"))
+    name = st.text_input("Display name", value=default_name,
+                         max_chars=40, key="chat_name")
+    body = st.text_area("Share an idea…", max_chars=500,
+                        key="chat_body")
+    if st.button("Send", type="primary", use_container_width=True,
+                 key="chat_send"):
+        body = str(body or "").strip()
+        name = str(name or "").strip()[:40] or default_name
+        if not body:
+            st.warning("Write a message first.")
+            return
+        reason = _chat_blocked_reason(body)
+        if reason:
+            st.warning(reason)
+            return
+        last = float(st.session_state.get("chat_last_post") or 0)
+        if time.time() - last < 10:
+            st.warning("Slow mode — wait a few seconds between "
+                       "messages.")
+            return
+        try:
+            _chat_post(email or "owner@thompsontradingdesk.com",
+                       name, body, is_owner)
+        except Exception:
+            st.warning("Could not send just now. Try again in a "
+                       "moment.")
+            return
+        st.session_state["chat_last_post"] = time.time()
+        st.session_state["chat_body"] = ""
+        st.rerun()
+
+
 def _sub_render_teaser(lock_message=""):
     """What logged-out / non-paying visitors see: the bear/bull
     face-off, the Process pitch, code entry, and the plans. No desk
@@ -14480,7 +14686,7 @@ _lg_fill_sync_to_browser()
 # ---- view switch (2026-11-07): the Trade Simulator gets
 # its own tab, so its board, banner, chart and buttons sit together
 # as one screen apart from the live desk's long scrolling page.
-_VIEW = st.segmented_control("View", ["📈 Live Desk", "🧭 Stock Analyzer", "🤖 Ask the Desk", "📚 Education", "💼 Ticker & Positions"],
+_VIEW = st.segmented_control("View", ["📈 Live Desk", "🧭 Stock Analyzer", "🤖 Ask the Desk", "💬 Desk Chat", "📚 Education", "💼 Ticker & Positions"],
                              default="📈 Live Desk", key="app_view",
                              label_visibility="collapsed")
 # query params seed only; auto-sync removed (rerun cost)
@@ -14514,6 +14720,9 @@ if _VIEW == "🤖 Ask the Desk":
     st.session_state["smax_tools_on"]=True
     _smax_tools(_sym,_spot,_pdh,_pdl,_gov,_bud,private=False)
     _smax_premium_preview(private=False)
+    st.stop()
+if _VIEW == "💬 Desk Chat":
+    _chat_render()
     st.stop()
 if _VIEW == "📚 Education":
     _education()
