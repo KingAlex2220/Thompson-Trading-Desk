@@ -2082,6 +2082,47 @@ def _chat_post(email, name, body, is_owner):
         headers=_member_headers({"Prefer": "return=minimal"}))
 
 
+def _chat_notify_owner(name, body, kind="message"):
+    """Email Alexander about a new Desk Chat message/report.
+    Fail-safe: any mail problem is swallowed so posting/reporting
+    in the room never breaks because of a notification."""
+    try:
+        cfg = st.secrets.get("thompson", {})
+        host = str(cfg.get("smtp_host") or "smtp-relay.brevo.com")
+        user = str(cfg.get("smtp_user") or "")
+        pw = str(cfg.get("smtp_pass") or "")
+        sender = str(cfg.get("smtp_from") or
+                     "thompsontradingdesk@gmail.com")
+        if not user or not pw:
+            return False
+        import smtplib
+        from email.message import EmailMessage
+        who = str(name or "Member")[:40]
+        preview = str(body or "")[:500]
+        msg = EmailMessage()
+        msg["Subject"] = (
+            "Desk Chat REPORT: message from " + who
+            if kind == "report" else
+            "Desk Chat: new message from " + who)
+        msg["From"] = sender
+        msg["To"] = "thompsontradingdesk@gmail.com"
+        msg.set_content(
+            ("A Desk Chat message was reported by a member.\n\n"
+             if kind == "report" else
+             "New message in Desk Chat.\n\n")
+            + who + " wrote:\n\n" + preview + "\n\n"
+            + "Open the Desk to reply or moderate:\n"
+            + "https://thompsontradingdesk.com\n\n"
+            + "— Thompson Trading Desk")
+        with smtplib.SMTP(host, 587, timeout=15) as srv:
+            srv.starttls()
+            srv.login(user, pw)
+            srv.send_message(msg)
+        return True
+    except Exception:
+        return False
+
+
 def _chat_patch(msg_id, fields):
     q = urllib.parse.quote(str(msg_id), safe="")
     _sub_http_json(
@@ -2173,6 +2214,8 @@ def _chat_render():
             if cols[0].button("Report", key=f"chat_rep_{m.get('id')}"):
                 try:
                     _chat_patch(m.get("id"), {"reported": True})
+                    _chat_notify_owner(name, m.get("body"),
+                                       kind="report")
                     st.success("Reported. Thank you.")
                 except Exception:
                     st.warning("Could not report just now.")
@@ -2233,6 +2276,8 @@ def _chat_render():
             st.warning("Could not send just now. Try again in a "
                        "moment.")
             return
+        if not is_owner:
+            _chat_notify_owner(name, body)
         st.session_state["chat_last_post"] = time.time()
         st.session_state["chat_clear_body"] = True
         st.rerun()
