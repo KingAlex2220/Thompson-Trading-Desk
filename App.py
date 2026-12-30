@@ -1293,6 +1293,100 @@ def _sub_render_subscribe_buttons():
                        portal, use_container_width=True)
 
 
+# ================= AUDIOBOOK OFFER (Alexander, 2026-12-29) =================
+# Direct sale on the Desk. Alexander approved $14.99 and created the
+# Desk Stripe Payment Link Dec 29, 2026 (product prod_Vu2ZGZJtFA80iC).
+# Buy link is public (not a secret) so it is the code fallback below;
+# Streamlit Secrets can override/extend:
+#   [stripe] payment_link_audiobook = "https://buy.stripe.com/..."
+#   [stripe] payment_link_audiobook_id = "plink_..." (optional, tightens claim)
+#   [audiobook] download_url = "<private signed/expiring ZIP URL>"
+#   [audiobook] sample_url = "<optional public 5-minute sample URL>"
+# Until download_url is set, verified buyers are told delivery is by
+# email from thompsontradingdesk@gmail.com (manual, no public ZIP).
+# Delivery: buyer pays via Stripe, returns here, enters checkout email;
+# app verifies a PAID Checkout Session for that email + payment link via
+# Stripe API before revealing download_url. Never host ZIP publicly in
+# repo/app; use private storage with expiring signed URL, rotate if shared.
+_AUDIOBOOK_PRICE = "$14.99"  # Alexander approved Dec 29, 2026
+_AUDIOBOOK_LINK = "https://buy.stripe.com/14A4gA3rHb0D9G8abE0ZW08"
+
+def _audiobook_paid(email):
+    link_id = _sub_secret("stripe", "payment_link_audiobook_id")
+    out = _stripe_get("checkout/sessions?limit=100")
+    for sess in out.get("data", []):
+        if sess.get("payment_status") != "paid":
+            continue
+        # One-time $14.99 payment only: a Desk subscription checkout
+        # (mode=subscription, different amount) must never claim this.
+        if sess.get("mode") != "payment":
+            continue
+        if sess.get("amount_total") != 1499:
+            continue
+        if str(sess.get("currency") or "").lower() != "usd":
+            continue
+        if link_id and sess.get("payment_link") != link_id:
+            continue
+        details = sess.get("customer_details") or {}
+        if str(details.get("email") or "").strip().lower() == email:
+            return True
+    return False
+
+def _render_audiobook_offer(context="teaser"):
+    st.divider()
+    st.subheader("🎧 Evidence Over Anticipation — Audiobook")
+    st.write("**One line, one direction, and patience.** "
+             "16 trading lessons, tested on SPY and built into a system. "
+             "4 hours 41 minutes, chapter-by-chapter MP3s you keep.")
+    st.caption("This audiobook is read by a digital (AI) voice. "
+               "Education only, not financial advice. No profit is promised.")
+    sample = _sub_secret("audiobook", "sample_url")
+    if sample:
+        st.link_button("▶️ Listen to the 5-minute sample", sample,
+                       use_container_width=True, key=f"audio_sample_{context}")
+    link = _sub_secret("stripe", "payment_link_audiobook") or _AUDIOBOOK_LINK
+    if link:
+        st.link_button(f"Get the audiobook — {_AUDIOBOOK_PRICE}",
+                       link, use_container_width=True,
+                       key=f"audio_buy_{context}")
+    else:
+        st.button(f"Get the audiobook — {_AUDIOBOOK_PRICE} · checkout opening soon",
+                  disabled=True, use_container_width=True,
+                  key=f"audio_buy_{context}")
+    st.caption("After checkout, verify your email below to claim your "
+               "download.")
+    with st.expander("Already bought it? Get your download"):
+        email = st.text_input("Email you checked out with",
+                              key=f"audio_email_{context}")
+        if st.button("Verify payment & show download",
+                     key=f"audio_verify_{context}"):
+            email = email.strip().lower()
+            if not email or "@" not in email:
+                st.warning("Enter the email you checked out with.")
+            else:
+                try:
+                    if _audiobook_paid(email):
+                        url = _sub_secret("audiobook", "download_url")
+                        if url:
+                            st.success("Payment verified — thank you!")
+                            st.link_button("⬇️ Download the audiobook ZIP", url,
+                                           use_container_width=True)
+                            st.caption("Save the ZIP; this link expires. "
+                                       "Questions: thompsontradingdesk@gmail.com")
+                        else:
+                            st.success("Payment verified — thank you!")
+                            st.info("Your download is delivered by email: "
+                                    "write thompsontradingdesk@gmail.com "
+                                    "from your checkout email and we will "
+                                    "send your private download link.")
+                    else:
+                        st.error("No paid audiobook checkout found for that email yet.")
+                except Exception:
+                    st.error("We could not check Stripe just now. Try again in a moment.")
+    st.caption("Prefer print? Kindle $9.99 (free with Kindle Unlimited) · "
+               "Paperback $19.99 on Amazon: https://a.co/d/0dGO44G4")
+
+
 def _stripe_customer_subscription(email):
     """Best live subscription for a checkout email, or (None, None)."""
     q = urllib.parse.quote(email, safe="")
@@ -2325,6 +2419,7 @@ def _sub_render_teaser(lock_message=""):
                "your broker before trading.")
     st.divider()
     _sub_render_subscribe_buttons()
+    _render_audiobook_offer("teaser")
     _gate_render_admin_login()
     st.caption("Education, not financial advice.")
     st.caption("The Thompson Trading Desk · Education and information only "
@@ -14772,6 +14867,7 @@ if _VIEW == "💬 Desk Chat":
     _chat_render()
     st.stop()
 if _VIEW == "📚 Education":
+    _render_audiobook_offer("member")
     _education()
     st.stop()
 if _VIEW == "💼 Ticker & Positions":
