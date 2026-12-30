@@ -1294,22 +1294,27 @@ def _sub_render_subscribe_buttons():
 
 
 # ================= AUDIOBOOK OFFER (Alexander, 2026-12-29) =================
-# Direct sale on the Desk. Alexander approved $14.99 and created the
-# Desk Stripe Payment Link Dec 29, 2026 (product prod_Vu2ZGZJtFA80iC).
-# Buy link is public (not a secret) so it is the code fallback below;
-# Streamlit Secrets can override/extend:
-#   [stripe] payment_link_audiobook = "https://buy.stripe.com/..."
-#   [stripe] payment_link_audiobook_id = "plink_..." (optional, tightens claim)
-#   [audiobook] download_url = "<private signed/expiring ZIP URL>"
-#   [audiobook] sample_url = "<optional public 5-minute sample URL>"
-# Until download_url is set, verified buyers are told delivery is by
-# email from thompsontradingdesk@gmail.com (manual, no public ZIP).
-# Delivery: buyer pays via Stripe, returns here, enters checkout email;
-# app verifies a PAID Checkout Session for that email + payment link via
-# Stripe API before revealing download_url. Never host ZIP publicly in
-# repo/app; use private storage with expiring signed URL, rotate if shared.
-_AUDIOBOOK_PRICE = "$14.99"  # Alexander approved Dec 29, 2026
+# Direct sale, $14.99 approved, Payment Link created Dec 29, 2026
+# (product prod_Vu2ZGZJtFA80iC). INSTANT DELIVERY (Dec 30): chapter
+# MP3s live in a PRIVATE Supabase Storage bucket "audiobook" (one file
+# per track, each <50MB free-tier limit). On verified payment the app
+# mints signed URLs server-side with the EXISTING [supabase]
+# service_role_key secret (no new secret, no static expiry) and emails
+# the same links via existing Brevo SMTP secrets. Signed links last
+# 7 days; buyer can re-verify anytime for fresh links.
+# Optional overrides: [stripe] payment_link_audiobook / _id,
+# [audiobook] bucket / download_url (fallback) / sample_url.
+_AUDIOBOOK_PRICE = "$14.99"
 _AUDIOBOOK_LINK = "https://buy.stripe.com/14A4gA3rHb0D9G8abE0ZW08"
+_AUDIOBOOK_TRACKS = [
+    "00-opening-credits.mp3", "01-introduction.mp3",
+    "02-chapter-01.mp3", "03-chapter-02.mp3", "04-chapter-03.mp3",
+    "05-chapter-04.mp3", "06-chapter-05.mp3", "07-chapter-06.mp3",
+    "08-chapter-07.mp3", "09-chapter-08.mp3", "10-chapter-09.mp3",
+    "11-chapter-10.mp3", "12-chapter-11.mp3", "13-chapter-12.mp3",
+    "14-chapter-13.mp3", "15-chapter-14.mp3", "16-chapter-15.mp3",
+    "17-chapter-16.mp3", "18-conclusion.mp3", "19-closing-credits.mp3",
+]
 
 def _audiobook_paid(email):
     link_id = _sub_secret("stripe", "payment_link_audiobook_id")
@@ -1317,8 +1322,6 @@ def _audiobook_paid(email):
     for sess in out.get("data", []):
         if sess.get("payment_status") != "paid":
             continue
-        # One-time $14.99 payment only: a Desk subscription checkout
-        # (mode=subscription, different amount) must never claim this.
         if sess.get("mode") != "payment":
             continue
         if sess.get("amount_total") != 1499:
@@ -1331,6 +1334,63 @@ def _audiobook_paid(email):
         if str(details.get("email") or "").strip().lower() == email:
             return True
     return False
+
+def _audiobook_signed_links(expires_in=7 * 24 * 3600):
+    """Mint signed URLs for every track in the private bucket.
+    Returns [(filename, url)] or [] if storage is not set up yet."""
+    base = _sub_secret("supabase", "url").rstrip("/")
+    key = _sub_secret("supabase", "service_role_key")
+    bucket = _sub_secret("audiobook", "bucket") or "audiobook"
+    if not base or not key:
+        return []
+    links = []
+    for name in _AUDIOBOOK_TRACKS:
+        try:
+            out = _sub_http_json(
+                f"{base}/storage/v1/object/sign/{bucket}/"
+                + urllib.parse.quote(name, safe=""),
+                payload={"expiresIn": expires_in},
+                headers=_supabase_headers(key))
+            signed = str(out.get("signedURL") or out.get("signedUrl") or "")
+            if signed:
+                if signed.startswith("/"):
+                    signed = base + "/storage/v1" + signed
+                links.append((name, signed))
+        except Exception:
+            continue
+    return links
+
+def _audiobook_send_email(email, links):
+    """Email the signed links via existing Brevo SMTP secrets."""
+    try:
+        cfg = st.secrets.get("thompson", {})
+        host = str(cfg.get("smtp_host") or "smtp-relay.brevo.com")
+        user = str(cfg.get("smtp_user") or "")
+        pw = str(cfg.get("smtp_pass") or "")
+        sender = str(cfg.get("smtp_from") or "thompsontradingdesk@gmail.com")
+        if not user or not pw or not links:
+            return False
+        import smtplib
+        from email.message import EmailMessage
+        msg = EmailMessage()
+        msg["Subject"] = "Your Evidence Over Anticipation audiobook download"
+        msg["From"] = sender
+        msg["To"] = email
+        lines = "\n".join(f"{n}\n{u}\n" for n, u in links)
+        msg.set_content(
+            "Thank you for buying Evidence Over Anticipation — Audiobook.\n"
+            "One line, one direction, and patience.\n\n"
+            "Download each chapter MP3 below (links work for 7 days; "
+            "after that, re-verify your email at "
+            "https://thompsontradingdesk.com for fresh links):\n\n"
+            + lines +
+            "\nRead by a digital (AI) voice. Education only, not "
+            "financial advice.\n\n— The Thompson Trading Desk")
+        with smtplib.SMTP(host, 587, timeout=20) as srv:
+            srv.starttls(); srv.login(user, pw); srv.send_message(msg)
+        return True
+    except Exception:
+        return False
 
 def _render_audiobook_offer(context="teaser"):
     st.divider()
@@ -1345,16 +1405,12 @@ def _render_audiobook_offer(context="teaser"):
         st.link_button("▶️ Listen to the 5-minute sample", sample,
                        use_container_width=True, key=f"audio_sample_{context}")
     link = _sub_secret("stripe", "payment_link_audiobook") or _AUDIOBOOK_LINK
-    if link:
-        st.link_button(f"Get the audiobook — {_AUDIOBOOK_PRICE}",
-                       link, use_container_width=True,
-                       key=f"audio_buy_{context}")
-    else:
-        st.button(f"Get the audiobook — {_AUDIOBOOK_PRICE} · checkout opening soon",
-                  disabled=True, use_container_width=True,
-                  key=f"audio_buy_{context}")
-    st.caption("After checkout, verify your email below to claim your "
-               "download.")
+    st.link_button(f"Get the audiobook — {_AUDIOBOOK_PRICE}", link,
+                   use_container_width=True, key=f"audio_buy_{context}")
+    st.caption("Instant delivery: after checkout, verify your email "
+               "below — your chapter downloads appear here and are "
+               "emailed to you.")
+    state_key = f"_audio_links_{context}"
     with st.expander("Already bought it? Get your download"):
         email = st.text_input("Email you checked out with",
                               key=f"audio_email_{context}")
@@ -1366,26 +1422,38 @@ def _render_audiobook_offer(context="teaser"):
             else:
                 try:
                     if _audiobook_paid(email):
-                        url = _sub_secret("audiobook", "download_url")
-                        if url:
-                            st.success("Payment verified — thank you!")
-                            st.link_button("⬇️ Download the audiobook ZIP", url,
-                                           use_container_width=True)
-                            st.caption("Save the ZIP; this link expires. "
-                                       "Questions: thompsontradingdesk@gmail.com")
+                        links = _audiobook_signed_links()
+                        if links:
+                            st.session_state[state_key] = links
+                            sent = _audiobook_send_email(email, links)
+                            st.success("Payment verified — thank you! "
+                                       "Your downloads are below"
+                                       + (" and emailed to you." if sent
+                                          else "."))
                         else:
-                            st.success("Payment verified — thank you!")
-                            st.info("Your download is delivered by email: "
-                                    "write thompsontradingdesk@gmail.com "
-                                    "from your checkout email and we will "
-                                    "send your private download link.")
+                            url = _sub_secret("audiobook", "download_url")
+                            if url:
+                                st.success("Payment verified — thank you!")
+                                st.link_button("⬇️ Download the audiobook",
+                                               url, use_container_width=True)
+                            else:
+                                st.success("Payment verified — thank you!")
+                                st.info("Download delivery is being set up: "
+                                        "write thompsontradingdesk@gmail.com "
+                                        "from your checkout email and we will "
+                                        "send your private download links.")
                     else:
                         st.error("No paid audiobook checkout found for that email yet.")
                 except Exception:
                     st.error("We could not check Stripe just now. Try again in a moment.")
+        for name, url in st.session_state.get(state_key) or []:
+            st.link_button(f"⬇️ {name}", url, use_container_width=True,
+                           key=f"audio_dl_{context}_{name}")
+        if st.session_state.get(state_key):
+            st.caption("Links work for 7 days — save the MP3s. "
+                       "Re-verify anytime for fresh links.")
     st.caption("Prefer print? Kindle $9.99 (free with Kindle Unlimited) · "
                "Paperback $19.99 on Amazon: https://a.co/d/0dGO44G4")
-
 
 def _stripe_customer_subscription(email):
     """Best live subscription for a checkout email, or (None, None)."""
