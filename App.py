@@ -9768,8 +9768,8 @@ def _v3_volume_panel(x_field, vmax=None):
             "x": {"field": x_field, "type": "ordinal", "title": None,
                   "axis": {"labels": False, "ticks": False, "grid": False}},
             "y": y_enc,
-            "color": {"condition": {"test": "datum.close >= datum.open", "value": "#00C896"},
-                      "value": "#FF4D67"},
+            "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"},
+                      "value": "#EF5350"},
             "tooltip": [{"field": x_field, "title": "Bar"},
                         {"field": "volume", "title": "Volume", "format": ","}]},
     }
@@ -9827,7 +9827,7 @@ def _v3_sr_layer(sr_values):
             "y": {"field": "level", "type": "quantitative"},
             "color": {"field": "kind", "type": "nominal",
                       "scale": {"domain": ["Support", "Resistance"],
-                                "range": ["#FF4D67", "#00C896"]},
+                                "range": ["#EF5350", "#26A69A"]},
                       "legend": {"title": "First 15m candle · open/close"}},
             "tooltip": [{"field": "kind"}, {"field": "level", "title": "Price"}]},
     }
@@ -9835,13 +9835,72 @@ def _v3_sr_layer(sr_values):
 
 def _v3_chart_config():
     """Shared modern chart chrome (v3.2): faint grid, no border."""
+    # TradingView feel (Alexander, 2027-01-01): dark pane, faint
+    # grid, price axis on the right, muted labels.
     return {
-        "view": {"stroke": None},
-        "axis": {"gridColor": "#E8ECF1", "domainColor": "#E8ECF1",
-                 "tickColor": "#E8ECF1", "labelColor": "#6B7280",
+        "view": {"stroke": "#2A2E39", "fill": "#131722"},
+        "background": "#131722",
+        "axis": {"gridColor": "#1E222D", "domainColor": "#2A2E39",
+                 "tickColor": "#2A2E39", "labelColor": "#B2B5BE",
                  "labelFontSize": 11, "title": None},
+        "axisY": {"orient": "right", "grid": True,
+                  "gridColor": "#1E222D", "labelColor": "#B2B5BE"},
+        "axisX": {"grid": False, "labelColor": "#787B86"},
+        "legend": {"labelColor": "#B2B5BE", "titleColor": "#787B86"},
     }
 
+
+
+def _tv_crosshair(x_field):
+    """TradingView-style crosshair (Alexander, 2027-01-01): hover/tap
+    snaps to the nearest candle, dashed vertical guide + marker;
+    OHLC reads in the tooltip. Pure client-side Vega param — no
+    extra fetch, no rerun cost."""
+    param = {"name": "tv_hover", "select": {"type": "point",
+             "fields": [x_field], "nearest": True,
+             "on": "pointerover", "clear": "pointerout"}}
+    layers = [
+        {"mark": {"type": "rule", "color": "#787B86", "strokeDash": [4, 4],
+                  "strokeWidth": 1},
+         "transform": [{"filter": {"param": "tv_hover", "empty": False}}],
+         "encoding": {"x": {"field": x_field, "type": "ordinal"}}},
+        {"mark": {"type": "point", "filled": True, "size": 60,
+                  "color": "#D1D4DC", "stroke": "#131722", "strokeWidth": 1},
+         "transform": [{"filter": {"param": "tv_hover", "empty": False}}],
+         "encoding": {"x": {"field": x_field, "type": "ordinal"},
+                      "y": {"field": "close", "type": "quantitative"},
+                      "tooltip": [{"field": x_field, "title": "Bar"},
+                                  {"field": "open", "format": ".2f"},
+                                  {"field": "high", "format": ".2f"},
+                                  {"field": "low", "format": ".2f"},
+                                  {"field": "close", "format": ".2f"}]}},
+    ]
+    return param, layers
+
+
+def _tv_ohlc_legend(sym_label, df, tf_label):
+    """OHLC legend line over the chart, TradingView-style: symbol,
+    timeframe, last bar O/H/L/C and its change."""
+    try:
+        if df is None or len(df) == 0:
+            return
+        b = df.iloc[-1]
+        chg = float(b["close"]) - float(b["open"])
+        pct = (chg / float(b["open"]) * 100.0) if float(b["open"]) else 0.0
+        col = "#26A69A" if chg >= 0 else "#EF5350"
+        st.markdown(
+            f"<div style='font-family:monospace;font-size:15px;color:#B2B5BE;"
+            f"background:#131722;border:1px solid #2A2E39;border-bottom:none;"
+            f"padding:10px 12px;border-radius:8px 8px 0 0'>"
+            f"<b style='color:#D1D4DC'>{esc(str(sym_label))}</b> · {esc(tf_label)}"
+            f" &nbsp;Open <span style='color:{col}'>{float(b['open']):.2f}</span>"
+            f" High <span style='color:{col}'>{float(b['high']):.2f}</span>"
+            f" Low <span style='color:{col}'>{float(b['low']):.2f}</span>"
+            f" Close <span style='color:{col}'>{float(b['close']):.2f}</span>"
+            f" <span style='color:{col}'>{chg:+.2f} ({pct:+.2f}%)</span></div>",
+            unsafe_allow_html=True)
+    except Exception:
+        pass
 
 def _v3_candle_spec(df=None, force_volume=False):
     """Modern look (v3.2): rounded candle bodies, vivid emerald/rose
@@ -9855,7 +9914,7 @@ def _v3_candle_spec(df=None, force_volume=False):
              "x": {"field": "date", "type": "ordinal", "title": None},
              "y": {"field": "low", "type": "quantitative", "scale": {"zero": False}, "title": None},
              "y2": {"field": "high"},
-             "color": {"condition": {"test": "datum.close >= datum.open", "value": "#00C896"}, "value": "#FF4D67"}}},
+             "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"}, "value": "#EF5350"}}},
         {"mark": {"type": "bar", "size": 9, "cornerRadius": 2},
          "transform": [{"calculate": "max(datum.open, datum.close)", "as": "bodyTop"},
                        {"calculate": "min(datum.open, datum.close)", "as": "bodyBottom"}],
@@ -9863,7 +9922,7 @@ def _v3_candle_spec(df=None, force_volume=False):
              "x": {"field": "date", "type": "ordinal"},
              "y": {"field": "bodyTop", "type": "quantitative"},
              "y2": {"field": "bodyBottom"},
-             "color": {"condition": {"test": "datum.close >= datum.open", "value": "#00C896"}, "value": "#FF4D67"},
+             "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"}, "value": "#EF5350"},
              "tooltip": [{"field": "date", "title": "Day"}, {"field": "open"}, {"field": "high"},
                          {"field": "low"}, {"field": "close"}]}},
         {"mark": {"type": "line", "color": "#D4AF37", "strokeWidth": 2, "interpolate": "monotone", "opacity": 0.9},
@@ -9873,13 +9932,15 @@ def _v3_candle_spec(df=None, force_volume=False):
          "encoding": {"x": {"field": "date", "type": "ordinal"},
                       "y": {"field": "ma50", "type": "quantitative"}}},
     ]
+    _tvp, _tvl = _tv_crosshair("date")
+    layers = layers + _tvl
     if _v3_has_volume(df) or force_volume:
-        return {"background": "transparent", "config": _v3_chart_config(),
+        return {"background": "#131722", "config": _v3_chart_config(),
                 "resolve": {"scale": {"x": "shared"}},
-                "vconcat": [{"height": 320, "layer": layers},
+                "vconcat": [{"height": 320, "layer": layers, "params": [_tvp]},
                             _v3_volume_panel("date", vmax=_v3_max_volume(df))]}
-    return {"height": 360, "background": "transparent",
-            "config": _v3_chart_config(), "layer": layers}
+    return {"height": 360, "background": "#131722",
+            "config": _v3_chart_config(), "layer": layers, "params": [_tvp]}
 
 
 def _v3_chart_df(daily_bars):
@@ -9926,7 +9987,7 @@ def _v3_candle_spec_15m(df=None, show_sr=True, force_volume=False):
              "x": {"field": "time", "type": "ordinal", "title": None},
              "y": {"field": "low", "type": "quantitative", "scale": {"zero": False}, "title": None},
              "y2": {"field": "high"},
-             "color": {"condition": {"test": "datum.close >= datum.open", "value": "#00C896"}, "value": "#FF4D67"}}},
+             "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"}, "value": "#EF5350"}}},
         {"mark": {"type": "bar", "size": 9, "cornerRadius": 2},
          "transform": [{"calculate": "max(datum.open, datum.close)", "as": "bodyTop"},
                        {"calculate": "min(datum.open, datum.close)", "as": "bodyBottom"}],
@@ -9934,7 +9995,7 @@ def _v3_candle_spec_15m(df=None, show_sr=True, force_volume=False):
              "x": {"field": "time", "type": "ordinal"},
              "y": {"field": "bodyTop", "type": "quantitative"},
              "y2": {"field": "bodyBottom"},
-             "color": {"condition": {"test": "datum.close >= datum.open", "value": "#00C896"}, "value": "#FF4D67"},
+             "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"}, "value": "#EF5350"},
              "tooltip": [{"field": "time", "title": "Bar"}, {"field": "open"}, {"field": "high"},
                          {"field": "low"}, {"field": "close"}]}},
     ]
@@ -9942,13 +10003,15 @@ def _v3_candle_spec_15m(df=None, show_sr=True, force_volume=False):
         sr_values = _v3_opening_range_levels(df)
         if sr_values:
             layers.append(_v3_sr_layer(sr_values))
+    _tvp, _tvl = _tv_crosshair("time")
+    layers = layers + _tvl
     if _v3_has_volume(df) or force_volume:
-        return {"background": "transparent", "config": _v3_chart_config(),
+        return {"background": "#131722", "config": _v3_chart_config(),
                 "resolve": {"scale": {"x": "shared"}},
-                "vconcat": [{"height": 320, "layer": layers},
+                "vconcat": [{"height": 320, "layer": layers, "params": [_tvp]},
                             _v3_volume_panel("time", vmax=_v3_max_volume(df))]}
-    return {"height": 360, "background": "transparent",
-            "config": _v3_chart_config(), "layer": layers}
+    return {"height": 360, "background": "#131722",
+            "config": _v3_chart_config(), "layer": layers, "params": [_tvp]}
 
 
 def _v3_full_name(*sources):
@@ -10475,18 +10538,22 @@ def _v3_render_ticker(sym, vix_now, is_crypto=False):
         st.caption(f"{esc(sym)} · Live candlestick chart")
     else:
         st.subheader("📈 Live candlestick chart")
-    tf = st.selectbox("Chart timeframe", ["15-minute", "Daily", "Weekly"], key="v3_ticker_chart_tf",
-                      label_visibility="collapsed")
+    tf = st.segmented_control("Chart timeframe", ["15m", "1D", "1W"],
+                              default="15m", key="v3_ticker_chart_tf_tv",
+                              label_visibility="collapsed") or "15m"
+    tf = {"15m": "15-minute", "1D": "Daily", "1W": "Weekly"}[tf]
     try:
         if tf == "Weekly":
             wk, _mw = _v3_load_weekly(sym)
             cdf = _v3_chart_df(wk)
+            _tv_ohlc_legend(sym, cdf, "1W")
             st.vega_lite_chart(cdf, _v3_candle_spec(cdf), width="stretch")
             st.caption("Weekly candles, last 2 years · gold line = 20-week average · blue line = 50-week average · volume bars below · "
                        f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
         elif tf == "Daily":
             dy, _md = _v3_load_daily(sym, "6mo")
             cdf = _v3_chart_df(dy)
+            _tv_ohlc_legend(sym, cdf, "1D")
             st.vega_lite_chart(cdf, _v3_candle_spec(cdf), width="stretch")
             st.caption("Daily candles, last 6 months · gold line = 20-day average · blue line = 50-day average · volume bars below · "
                        f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
@@ -10494,6 +10561,7 @@ def _v3_render_ticker(sym, vix_now, is_crypto=False):
             bars15c, _sp15c = _v3_load_15m(sym)
             if bars15c:
                 vdf = _v3_chart_df_15m(bars15c)
+                _tv_ohlc_legend(sym, vdf, "15m")
                 st.vega_lite_chart(vdf, _v3_candle_spec_15m(vdf), width="stretch")
                 st.caption("15-minute candles, last 5 trading days, regular session (9:30am–4:00pm ET) · volume bars below · dashed lines mark each day's range from its first 15-minute candle (red = support, green = resistance — drawn once that candle closes) · "
                            f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
@@ -15485,8 +15553,12 @@ tick(); setInterval(tick, 1000);
 
 # ---- SPY candlestick chart with the lines — LIVE (auto-refreshes every minute) ----
 def _candle_spec(pdh_, pdl_, stretch_lv=None, gov_lv=None):
+    _tvp, _tvl = _tv_crosshair("time")
     _spec = {
         "height": 340,
+        "background": "#131722",
+        "config": _v3_chart_config(),
+        "params": [_tvp],
         "layer": [
             {"mark": {"type": "rule", "size": 1},
              "encoding": {
@@ -15528,6 +15600,7 @@ def _candle_spec(pdh_, pdl_, stretch_lv=None, gov_lv=None):
             _spec["layer"].append(
                 {"mark": {"type": "rule", "strokeWidth": _w, "strokeDash": _dash, "color": "#CE93D8", "opacity": 0.85},
                  "encoding": {"y": {"datum": _lv, "type": "quantitative"}}})
+    _spec["layer"] = _spec["layer"] + _tvl
     return _spec
 
 @st.fragment(run_every=60)
@@ -15604,6 +15677,10 @@ def _live_chart():
             for _k in ("dn1.0", "up1.0", "dn1.5", "up1.5", "dn2.5", "up2.5"):
                 if _s_lo <= _stretch["levels"][_k] <= _s_hi:
                     _stretch_lv.append((_stretch["levels"][_k], [4, 3], 1))
+        _tv_ohlc_legend(SYM, cdf, "15m")
+        st.caption(esc(f"Yesterday high {f_pdh:.2f} (gold line) · Yesterday low {f_pdl:.2f} (blue line)"
+                       + (f" · governing line {LG_DOWN_KILL:.2f} (dashed amber)" if IS_SPY else "")
+                       + " · tap any candle to see its open, high, low and close."))
         st.vega_lite_chart(cdf, _candle_spec(f_pdh, f_pdl, _stretch_lv, gov_lv=(LG_DOWN_KILL if IS_SPY else (f_pdh + f_pdl) / 2.0)), width="stretch")
     except Exception:
         fallback_df = pd.DataFrame({
