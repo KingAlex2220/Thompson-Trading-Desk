@@ -9767,7 +9767,7 @@ def _v3_volume_panel(x_field, vmax=None, x_axis=None):
     if vmax is not None and vmax <= 0:
         y_enc["scale"] = {"domain": [0, 1]}
     return {
-        "height": 80,
+        "height": 40, "width": "container",
         "mark": {"type": "bar", "size": 9, "cornerRadius": 2, "opacity": 0.55},
         "encoding": {
             "x": {"field": x_field, "type": "ordinal", "title": None,
@@ -9928,7 +9928,7 @@ def _tv_sparse_date_axis(df):
             vals=[dates[i] for i in idx]
     except Exception:
         vals=[]
-    ax={"labelAngle":0,"labelOverlap":"greedy","labelFontSize":11,
+    ax={"labels":True,"ticks":True,"title":None,"labelAngle":0,"labelOverlap":"greedy","labelFontSize":11,
         "labelColor":"#787B86","tickColor":"#2A2E39","grid":False,
         "labelExpr":"['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][parseInt(slice(datum.value,5,7))-1] + ' ' + parseInt(slice(datum.value,8,10))"}
     if vals: ax["values"]=vals
@@ -9956,13 +9956,13 @@ def _tv_price_scale_axis(df):
     if lo is None or hi is None or hi <= lo:
         return {"zero": False}, {"orient": "right", "grid": True,
                 "gridColor": "#1E222D", "labelColor": "#B2B5BE",
-                "labelFontSize": 11, "tickCount": 6,
+                "labelFontSize": 11, "tickCount": 6, "labels": True, "ticks": True,
                 "domainColor": "#2A2E39", "tickColor": "#2A2E39"}
     _pad = max((hi - lo) * 0.03, abs(hi) * 0.001, 1e-6)
     _fmt = ".2f" if hi >= 10 else (".4f" if hi >= 0.1 else ".6f")
     scale = {"zero": False, "domain": [lo - _pad, hi + _pad], "nice": False}
     axis = {"orient": "right", "grid": True, "gridColor": "#1E222D",
-            "labelColor": "#B2B5BE", "labelFontSize": 11, "tickCount": 6,
+            "labelColor": "#B2B5BE", "labelFontSize": 11, "tickCount": 6, "labels": True, "ticks": True,
             "format": _fmt, "domainColor": "#2A2E39",
             "tickColor": "#2A2E39", "title": None}
     return scale, axis
@@ -9988,24 +9988,24 @@ def _v3_candle_spec(df=None, force_volume=False):
                        {"calculate": "min(datum.open, datum.close)", "as": "bodyBottom"}],
          "encoding": {
              "x": {"field": "date", "type": "ordinal"},
-             "y": {"field": "bodyTop", "type": "quantitative", "scale": _pscale, "axis": None},
+             "y": {"field": "bodyTop", "type": "quantitative", "scale": _pscale},
              "y2": {"field": "bodyBottom"},
              "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"}, "value": "#EF5350"},
              "tooltip": [{"field": "date", "title": "Day"}, {"field": "open"}, {"field": "high"},
                          {"field": "low"}, {"field": "close"}]}},
         {"mark": {"type": "line", "color": "#D4AF37", "strokeWidth": 2, "interpolate": "monotone", "opacity": 0.9},
          "encoding": {"x": {"field": "date", "type": "ordinal"},
-                      "y": {"field": "ma20", "type": "quantitative", "scale": _pscale, "axis": None}}},
+                      "y": {"field": "ma20", "type": "quantitative", "scale": _pscale}}},
         {"mark": {"type": "line", "color": "#7FB3FF", "strokeWidth": 2, "interpolate": "monotone", "opacity": 0.9},
          "encoding": {"x": {"field": "date", "type": "ordinal"},
-                      "y": {"field": "ma50", "type": "quantitative", "scale": _pscale, "axis": None}}},
+                      "y": {"field": "ma50", "type": "quantitative", "scale": _pscale}}},
     ]
     _tvp, _tvl = _tv_crosshair("date")
     layers = layers + _tvl
     if _v3_has_volume(df) or force_volume:
-        return {"background": "#131722", "config": _v3_chart_config(),
-                "resolve": {"scale": {"x": "shared"}},
-                "vconcat": [{"height": 340, "layer": layers},
+        return {"background": "#131722", "config": _v3_chart_config(), "padding": {"left": 2, "right": 58, "top": 6, "bottom": 26},
+                "resolve": {"scale": {"x": "shared", "y": "independent"}},
+                "vconcat": [{"height": 310, "width": "container", "layer": layers},
                             _v3_volume_panel("date", vmax=_v3_max_volume(df), x_axis=_tv_sparse_date_axis(df))]}
     return {"height": 440, "background": "#131722",
             "config": _v3_chart_config(), "layer": layers}
@@ -10074,9 +10074,9 @@ def _v3_candle_spec_15m(df=None, show_sr=True, force_volume=False):
     _tvp, _tvl = _tv_crosshair("time")
     layers = layers + _tvl
     if _v3_has_volume(df) or force_volume:
-        return {"background": "#131722", "config": _v3_chart_config(),
-                "resolve": {"scale": {"x": "shared"}},
-                "vconcat": [{"height": 380, "layer": layers},
+        return {"background": "#131722", "config": _v3_chart_config(), "padding": {"left": 2, "right": 58, "top": 6, "bottom": 26},
+                "resolve": {"scale": {"x": "shared", "y": "independent"}},
+                "vconcat": [{"height": 310, "width": "container", "layer": layers},
                             _v3_volume_panel("time", vmax=_v3_max_volume(df))]}
     return {"height": 440, "background": "#131722",
             "config": _v3_chart_config(), "layer": layers}
