@@ -14077,196 +14077,6 @@ def _process_walkthrough():
 
 
 
-# ---- Trader-Code-inspired training (Alexander, 2027-01-01) ----
-# Gamified 5 Steps XP/streak + discipline journal + weekly decoded.
-# Thompson doctrine only (line, trigger, budget, bank ladder, exit,
-# journal). Session state + this-browser localStorage; no server data,
-# no extra fetches, lazy behind a button so Desk load speed is untouched.
-_TC_LS_KEY = "thompson_desk_training_v1"
-_TC_STEPS = ["1 · Read the line — calls above, puts below",
-             "2 · Pick the budget-fit contract",
-             "3 · Wait for the trigger — no trigger, no trade",
-             "4 · Bank on the ladder, runner rides",
-             "5 · Exit if the line changes — then journal it"]
-_TC_RULES = ["Line direction only", "Waited for trigger",
-             "Sized to budget", "Banked on ladder",
-             "Honored the exit", "Journaled same day"]
-_TC_TRAIN = {
-    "Line direction only": "Train Step 1: read the line before any contract. Against-line is not a trade, it is a donation.",
-    "Waited for trigger": "Train Step 3: breakout + retest hold, or no trade. Patience is a position.",
-    "Sized to budget": "Train Step 2: budget first, #1 pick in your row. Never squeeze size into a cheaper contract.",
-    "Banked on ladder": "Train Step 4: +50% bank, +100% bank, runner rides. Paid in stages, never predict the top.",
-    "Honored the exit": "Train Step 5: close back through the level or weekly line flip = out. No hoping, no averaging down.",
-    "Journaled same day": "Train Step 6: write it down same day, win or loss. The journal is the edge.",
-    "None — clean trade": "Clean. Repeat the process exactly; the streak is the strategy."}
-
-
-def _tc_state():
-    ss = st.session_state
-    if "_tc_state" not in ss:
-        ss["_tc_state"] = {"xp": 0, "streak": 0, "last_day": "",
-                           "days": {}, "journal": []}
-    if not ss.get("_tc_ls_done"):
-        ss["_tc_ls_tries"] = ss.get("_tc_ls_tries", 0) + 1
-        if ss["_tc_ls_tries"] > 5:
-            ss["_tc_ls_done"] = True
-        else:
-            try:
-                _v = _v3_ls_eval(
-                    f"(localStorage.getItem('{_TC_LS_KEY}') ?? '')",
-                    "tc_ls_load")
-            except Exception:
-                _v = None
-            if _v is not None:
-                ss["_tc_ls_done"] = True
-                if _v:
-                    try:
-                        _d = json.loads(_v)
-                        if isinstance(_d, dict):
-                            ss["_tc_state"].update(
-                                {k: _d[k] for k in
-                                 ("xp", "streak", "last_day", "days",
-                                  "journal") if k in _d})
-                    except Exception:
-                        pass
-    return ss["_tc_state"]
-
-
-def _tc_save(state):
-    try:
-        _s = json.dumps(state, separators=(",", ":"))
-        _v3_ls_eval(f"localStorage.setItem('{_TC_LS_KEY}', "
-                    f"{json.dumps(_s)})",
-                    "tc_ls_save_" + str(abs(hash(_s)) % 10**8))
-    except Exception:
-        pass
-
-
-def _tc_training():
-    st.subheader("🎮 Train the Process — XP, streaks & discipline")
-    st.caption(esc("Earn XP for following the 5 Steps, not for "
-                   "guessing direction. Saved on this device only."))
-    if not st.session_state.get("_tc_open"):
-        if st.button("🎮 Open training", key="tc_open_btn"):
-            st.session_state["_tc_open"] = True
-            st.rerun()
-        return
-    _s = _tc_state()
-    _today = datetime.now(ET).date().isoformat()
-    _done = list(_s["days"].get(_today, []))
-    _level = int(_s["xp"]) // 200 + 1
-    _c1, _c2, _c3 = st.columns(3)
-    _c1.metric("⭐ XP", int(_s["xp"]))
-    _c2.metric("🏅 Level", _level)
-    _c3.metric("🔥 Day streak", int(_s["streak"]))
-    st.progress(min(1.0, (int(_s["xp"]) % 200) / 200.0),
-                text=esc(f"{int(_s['xp']) % 200}/200 XP to Level "
-                         f"{_level + 1}"))
-    st.markdown(esc("**Today's 5 Steps — check each as you do it "
-                    "(+10 XP each, +25 bonus for a clean sweep):**"))
-    _new_done = []
-    for _i, _label in enumerate(_TC_STEPS):
-        if st.checkbox(_label, value=(_i in _done),
-                       key=f"tc_step_{_today}_{_i}"):
-            _new_done.append(_i)
-    if _new_done != _done:
-        _gained = max(0, len(_new_done) - len(_done)) * 10
-        if len(_new_done) == 5 and len(_done) < 5:
-            _gained += 25
-            _y = (datetime.now(ET).date() - timedelta(days=1)).isoformat()
-            _s["streak"] = (int(_s["streak"]) + 1
-                            if _s["last_day"] == _y else 1)
-            _s["last_day"] = _today
-            st.toast("Clean sweep — streak alive 🔥", icon="🎮")
-        _s["xp"] = int(_s["xp"]) + _gained
-        _s["days"][_today] = _new_done
-        _tc_save(_s)
-    st.divider()
-    st.markdown(esc("**📓 Discipline journal — 20 seconds after "
-                    "every trade (+20 XP):**"))
-    with st.form("tc_journal_form"):
-        _res = st.number_input("Result ($, + win / − loss)",
-                               value=0.0, step=1.0, key="tc_res")
-        _sess = st.selectbox("Session", ["Morning prime 9:45–11:30",
-                                         "Midday", "Afternoon"],
-                             key="tc_sess")
-        _emo = st.selectbox("How did you feel?",
-                            ["Calm", "Confident", "FOMO", "Fearful",
-                             "Revenge", "Greedy", "Bored"], key="tc_emo")
-        _kept = st.multiselect("Rules you kept", _TC_RULES,
-                               default=_TC_RULES, key="tc_kept")
-        _broke = st.selectbox("Rule broken (the one to train)",
-                              ["None — clean trade"] + _TC_RULES,
-                              key="tc_broke")
-        _note = st.text_input("One-line lesson", key="tc_note")
-        if st.form_submit_button("Save journal entry (+20 XP)"):
-            _s["journal"] = (_s["journal"] + [{
-                "date": _today, "result": float(_res),
-                "session": _sess, "emotion": _emo,
-                "kept": list(_kept), "broke": _broke,
-                "note": _note[:200]}])[-90:]
-            _s["xp"] = int(_s["xp"]) + 20
-            _tc_save(_s)
-            st.toast("Journaled. Discipline over P&L.", icon="📓")
-    _j = _s["journal"]
-    if _j:
-        _last14 = _j[-14:]
-        _pct = round(100 * sum(len(e.get("kept", []))
-                               for e in _last14)
-                     / max(1, 6 * len(_last14)))
-        _ring = (
-            '<div style="display:flex;align-items:center;gap:14px">'
-            f'<div style="width:92px;height:92px;border-radius:50%;'
-            f'background:conic-gradient(#22c55e {_pct}%,'
-            f'rgba(148,163,184,.25) 0);display:flex;'
-            'align-items:center;justify-content:center">'
-            '<div style="width:68px;height:68px;border-radius:50%;'
-            'background:#0b1220;color:#fff;display:flex;'
-            'align-items:center;justify-content:center;'
-            f'font-weight:700">{_pct}%</div></div>'
-            '<div><b>Discipline ring</b><br>Rules kept across your '
-            f'last {len(_last14)} journaled trades. '
-            'P&L follows discipline.</div></div>')
-        st.markdown(_ring, unsafe_allow_html=True)
-        st.markdown(esc("**🎯 Train this next:** "
-                        + _TC_TRAIN.get(_j[-1].get("broke", ""),
-                                        _TC_TRAIN["None — clean trade"])))
-        _wk = [e for e in _j
-               if e.get("date", "") >=
-               (datetime.now(ET).date() - timedelta(days=6)).isoformat()]
-        if _wk:
-            _net = sum(float(e.get("result") or 0) for e in _wk)
-            _wins = sum(1 for e in _wk if float(e.get("result") or 0) > 0)
-            _broken = [e["broke"] for e in _wk
-                       if e.get("broke") not in (None,
-                                                 "None — clean trade")]
-            _most = (max(set(_broken), key=_broken.count)
-                     if _broken else "none — clean week")
-            _loss_emo = [e["emotion"] for e in _wk
-                         if float(e.get("result") or 0) < 0]
-            _emo_txt = (max(set(_loss_emo), key=_loss_emo.count)
-                        if _loss_emo else "no losses journaled")
-            _sess_net = {}
-            for e in _wk:
-                _sess_net[e.get("session", "?")] = (
-                    _sess_net.get(e.get("session", "?"), 0)
-                    + float(e.get("result") or 0))
-            _best = max(_sess_net, key=_sess_net.get)
-            st.markdown(esc(
-                f"**🗓️ Your week, decoded:** {len(_wk)} trades · "
-                f"{_wins}W/{len(_wk) - _wins}L · net "
-                f"${_net:+,.0f} · most-broken rule: {_most} · "
-                f"emotion behind losses: {_emo_txt} · "
-                f"best session: {_best}."))
-    else:
-        st.caption(esc("No journal entries yet — your discipline "
-                       "ring and weekly decoded appear after the "
-                       "first save."))
-    st.caption(esc("Education only — not financial advice. "
-                   "One line, one direction, and patience."))
-
-
-
 # ================= MACRO SNAPSHOT (Alexander, 2027-01-01) =================
 # Lightweight context only, inspired by a macro wire snapshot:
 # cross-asset moves, sector map, headline/event watch. Lazy-loaded
@@ -14682,6 +14492,9 @@ _PT_TOOLS = ["🔥 Watchlist", "⏳ Catalysts", "🧮 Position size",
              "🧲 Magnet options", "🗓️ Weekly card",
              "📝 Paper trade", "🏆 Leaderboard"]
 _PT_FX = {"EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "USD"}
+_PT_RULES = ["Line direction only", "Waited for trigger",
+             "Sized to budget", "Banked on ladder",
+             "Honored the exit", "Journaled same day"]
 
 
 def _pt_state():
@@ -14790,6 +14603,73 @@ def _pt_css():
     </style>""", unsafe_allow_html=True)
 
 
+
+def _pt_heatmap_tiles(_syms, _data):
+    """Animated green/red tiles shared by Pro Tools + main page."""
+    _tiles = []
+    for _i, _s in enumerate(_syms):
+        _got = _data.get(_s)
+        if not _got:
+            continue
+        _price, _pct = _got
+        _pct = _pct or 0.0
+        _a = min(0.92, 0.28 + abs(_pct) * 0.22)
+        _bg = (f"rgba(22,163,74,{_a:.2f})" if _pct > 0 else
+               f"rgba(220,38,38,{_a:.2f})" if _pct < 0 else
+               "rgba(100,116,139,.55)")
+        _dec = 4 if _price < 10 else 2
+        _tiles.append(
+            f'<div class="pt-tile" style="background:{_bg};'
+            f'animation-delay:{_i * 45}ms"><b>{_pt_h(_s)}</b>'
+            f'<div class="p">{_price:,.{_dec}f}</div>'
+            f'<div class="c">{_pct:+.2f}%</div></div>')
+    if _tiles:
+        st.markdown('<div style="display:grid;'
+                    'grid-template-columns:repeat(auto-fill,'
+                    'minmax(104px,1fr));gap:9px">'
+                    + "".join(_tiles) + "</div>",
+                    unsafe_allow_html=True)
+    return bool(_tiles)
+
+
+def _main_heatmap():
+    """Heatmap right under the board (Alexander, 2027-01-01).
+
+    Lazy: header/input/button only until Load is tapped, then one
+    cached spark call (5 min) feeds animated tiles that stay up.
+    Context only -- the line still decides direction.
+    """
+    st.subheader("🔥 Market heatmap")
+    st.caption(esc("Green is up, red is down vs prior close. "
+                   "Context at a glance — the line still decides."))
+    _raw = st.text_input(
+        "Heatmap tickers (comma separated)",
+        value="SPY, QQQ, DIA, IWM, BTC, ETH, EURUSD, GLD, TLT, ^VIX",
+        key="main_hm_tickers")
+    if st.button("🔥 Load heatmap", key="main_hm_btn",
+                 type="primary", use_container_width=True):
+        st.session_state["_main_hm_on"] = True
+    if not st.session_state.get("_main_hm_on"):
+        st.caption(esc("Tap Load — nothing fetches until you do, "
+                       "so the Desk stays fast."))
+        return
+    _syms = [_pt_norm(s) for s in (_raw or "").split(",")]
+    _syms = [s for s in dict.fromkeys(_syms) if s][:20]
+    _data = _pt_spark(",".join(_syms)) if _syms else {}
+    if not _data:
+        st.caption(esc("Feed unavailable right now — try again "
+                       "in a few minutes."))
+        return
+    _pt_css()
+    if not _pt_heatmap_tiles(_syms, _data):
+        st.caption(esc("No tiles came back for those tickers — "
+                       "check the symbols and tap Load again."))
+        return
+    st.caption(esc("Vs prior close, delayed public data, cached "
+                   "5 minutes. Edit tickers above anytime; "
+                   "full watchlist lives in 🛠️ Pro Tools."))
+
+
 def _pt_watchlist():
     st.markdown(esc("**🔥 Watchlist heatmap** — your tickers, "
                     "green/red at a glance. Stocks, ETFs, crypto "
@@ -14809,28 +14689,7 @@ def _pt_watchlist():
         st.caption(esc("Feed unavailable right now — try again "
                        "in a few minutes."))
         return
-    _tiles = []
-    for _i, _s in enumerate(_syms):
-        _got = _data.get(_s)
-        if not _got:
-            continue
-        _price, _pct = _got
-        _pct = _pct or 0.0
-        _a = min(0.92, 0.28 + abs(_pct) * 0.22)
-        _bg = (f"rgba(22,163,74,{_a:.2f})" if _pct > 0 else
-               f"rgba(220,38,38,{_a:.2f})" if _pct < 0 else
-               "rgba(100,116,139,.55)")
-        _dec = 4 if _price < 10 else 2
-        _tiles.append(
-            f'<div class="pt-tile" style="background:{_bg};'
-            f'animation-delay:{_i * 45}ms"><b>{_pt_h(_s)}</b>'
-            f'<div class="p">{_price:,.{_dec}f}</div>'
-            f'<div class="c">{_pct:+.2f}%</div></div>')
-    st.markdown('<div style="display:grid;'
-                'grid-template-columns:repeat(auto-fill,'
-                'minmax(104px,1fr));gap:9px">'
-                + "".join(_tiles) + "</div>",
-                unsafe_allow_html=True)
+    _pt_heatmap_tiles(_syms, _data)
     st.caption(esc("Vs prior close, delayed public data, cached "
                    "5 minutes. Context only — the line decides."))
 
@@ -15298,25 +15157,20 @@ def _pt_magnet():
 def _pt_weekly():
     st.markdown(esc("**🗓️ Weekly review card** — your week on "
                     "one shareable card, built from your "
-                    "discipline journal and paper trades."))
-    _tc = _tc_state()
+                    "your paper trades and rules kept."))
     _s = _pt_state()
     _floor = (datetime.now(ET).date()
               - timedelta(days=6)).isoformat()
-    _j = [e for e in _tc["journal"] if e.get("date", "") >= _floor]
     _p = [e for e in _s["paper"] if e.get("date", "") >= _floor]
-    _net = sum(float(e.get("result") or 0) for e in _j)
-    _wins = sum(1 for e in _j if float(e.get("result") or 0) > 0)
-    _disc = (round(100 * sum(len(e.get("kept", [])) for e in _j)
-                   / max(1, 6 * len(_j))) if _j else 0)
+    _wins = sum(1 for e in _p if float(e.get("pnl") or 0) > 0)
+    _disc = (round(100 * sum(len(e.get("kept", [])) for e in _p)
+                   / max(1, 6 * len(_p))) if _p else 0)
     _paper_net = sum(float(e.get("pnl") or 0) for e in _p)
     _lines = [
         "🗓️ THE THOMPSON LINE — WEEKLY REVIEW",
-        f"Trades journaled: {len(_j)} · {_wins}W/"
-        f"{len(_j) - _wins}L · net ${_net:+,.0f}",
-        f"Discipline: {_disc}% rules kept · "
-        f"XP {int(_tc['xp'])} · streak {int(_tc['streak'])}d",
-        f"Paper trades: {len(_p)} · paper P&L ${_paper_net:+,.0f}",
+        f"Paper trades: {len(_p)} · {_wins}W/"
+        f"{len(_p) - _wins}L · paper P&L ${_paper_net:+,.0f}",
+        f"Discipline: {_disc}% rules kept",
         "One line, one direction, and patience.",
         "Evidence over anticipation. thompsontradingdesk.com",
     ]
@@ -15325,16 +15179,15 @@ def _pt_weekly():
                 + "</div>", unsafe_allow_html=True)
     st.caption(esc("Copy-ready version:"))
     st.code("\n".join(_lines), language=None)
-    if not _j and not _p:
-        st.caption(esc("Journal a trade in 🎮 Train the Process "
-                       "and this card fills itself."))
+    if not _p:
+        st.caption(esc("Save a paper trade and this card "
+                       "fills itself."))
 
 
 def _pt_paper():
     st.markdown(esc("**📝 Paper trade mode** — practice the "
-                    "process, earn XP for discipline, risk "
-                    "nothing. XP pays for rules kept, never "
-                    "for guessing right."))
+                    "process and risk nothing. Rules kept "
+                    "are what count, never guessing right."))
     _s = _pt_state()
     with st.form("pt_paper_form"):
         _c1, _c2, _c3 = st.columns(3)
@@ -15351,23 +15204,19 @@ def _pt_paper():
         _exit = _c5.number_input("Exit premium ($)",
                                  min_value=0.0, value=0.60,
                                  step=0.05, key="pt_pp_exit")
-        _kept = st.multiselect("Rules you kept", _TC_RULES,
-                               default=_TC_RULES, key="pt_pp_kept")
+        _kept = st.multiselect("Rules you kept", _PT_RULES,
+                               default=_PT_RULES, key="pt_pp_kept")
         if st.form_submit_button("📝 Save paper trade"):
             _pnl = (_exit - _entry) * 100 * int(_n)
-            _xp = 5 * len(_kept) + (10 if len(_kept) == 6 else 0)
             _s["paper"] = (_s["paper"] + [{
                 "date": datetime.now(ET).date().isoformat(),
                 "sym": _pt_norm(_sym) or "SPY", "side": _side,
                 "n": int(_n), "entry": float(_entry),
                 "exit": float(_exit), "pnl": float(_pnl),
-                "kept": list(_kept), "xp": _xp}])[-90:]
+                "kept": list(_kept)}])[-90:]
             _pt_save(_s)
-            _tc = _tc_state()
-            _tc["xp"] = int(_tc["xp"]) + _xp
-            _tc_save(_tc)
-            st.toast(f"Paper P&L ${_pnl:+,.0f} · +{_xp} XP for "
-                     f"discipline", icon="📝")
+            st.toast(f"Paper P&L ${_pnl:+,.0f} · "
+                     f"{len(_kept)}/6 rules kept", icon="📝")
     _p = _s["paper"]
     if _p:
         _net = sum(float(e.get("pnl") or 0) for e in _p)
@@ -15380,23 +15229,21 @@ def _pt_paper():
                 f"- {_e['date']} {_e['sym']} {_e['side']} "
                 f"×{_e['n']} ${_e['entry']:.2f} → "
                 f"${_e['exit']:.2f} · ${_e['pnl']:+,.0f} · "
-                f"+{_e['xp']} XP"))
+                f"{len(_e.get('kept', []))}/6 rules"))
 
 
 def _pt_board():
     st.markdown(esc("**🏆 Discipline leaderboard** — ranked by "
                     "process, not P&L. Saved on this device; "
                     "add your Desk Chat rivals and chase them."))
-    _tc = _tc_state()
-    _j = _tc["journal"][-14:]
+    _s = _pt_state()
+    _j = _s["paper"][-14:]
     _disc = (round(100 * sum(len(e.get("kept", [])) for e in _j)
                    / max(1, 6 * len(_j))) if _j else 0)
-    _score = int(_tc["xp"]) + _disc * 2 + int(_tc["streak"]) * 25
+    _score = _disc * 2
     st.markdown(esc(f"**Your discipline score: {_score}** "
-                    f"(XP {int(_tc['xp'])} + discipline "
-                    f"{_disc}%×2 + streak "
-                    f"{int(_tc['streak'])}d×25)."))
-    _s = _pt_state()
+                    f"(rules kept {_disc}% across your last "
+                    f"{len(_j)} paper trades ×2)."))
     with st.form("pt_board_form"):
         _c1, _c2 = st.columns(2)
         _name = _c1.text_input("Name", key="pt_bd_name")
@@ -15432,8 +15279,7 @@ def _chart_paper(sym, tf, price, ctx):
     2027-01-01): Buy/Sell under the chart, symbol/timeframe/price
     prefilled from the chart on screen. Practice money only --
     1 contract = $1 per point. Open positions live on this device
-    (same localStorage as Pro Tools); closing pays XP for rules
-    kept, never for guessing right. No extra fetch: marks use the
+    (same localStorage as Pro Tools). No extra fetch: marks use the
     chart price already loaded, so fast load is untouched."""
     try:
         _px = float(price)
@@ -15464,11 +15310,8 @@ def _chart_paper(sym, tf, price, ctx):
             "rules": bool(_rules)})
         _s["chart_paper"] = _open[-30:]
         _pt_save(_s)
-        _tc = _tc_state()
-        _tc["xp"] = int(_tc["xp"]) + 5
-        _tc_save(_tc)
         st.toast(f"Paper {_side} {_sym} x{int(_n)} @ "
-                 f"{_px:{_fmt}} · +5 XP", icon="📝")
+                 f"{_px:{_fmt}}", icon="📝")
     if _c2.button("🟢 Buy paper", key=f"cp_buy_{ctx}",
                   type="primary", use_container_width=True):
         _open_pos("Long")
@@ -15514,24 +15357,19 @@ def _chart_paper(sym, tf, price, ctx):
         _r1.markdown(esc(_row))
         if _same and _r2.button("Close", key=f"cp_close_{ctx}_{_i}",
                                 use_container_width=True):
-            _xp = 15 if _p.get("rules") else 5
             _s["paper"] = (_s.get("paper", []) + [{
                 "date": datetime.now(ET).date().isoformat(),
                 "sym": _p.get("sym"), "side": _p.get("side"),
                 "n": int(_p.get("n") or 0),
                 "entry": float(_p.get("entry") or 0),
                 "exit": _px, "pnl": float(_pnl),
-                "kept": list(_TC_RULES) if _p.get("rules") else [],
-                "xp": _xp, "tf": _p.get("tf"),
+                "kept": list(_PT_RULES) if _p.get("rules") else [],
+                "tf": _p.get("tf"),
                 "from_chart": True}])[-90:]
             _open.pop(_i)
             _s["chart_paper"] = _open
             _pt_save(_s)
-            _tc = _tc_state()
-            _tc["xp"] = int(_tc["xp"]) + _xp
-            _tc_save(_tc)
-            st.toast(f"Paper closed ${_pnl:+,.2f} · +{_xp} XP",
-                     icon="📝")
+            st.toast(f"Paper closed ${_pnl:+,.2f}", icon="📝")
             st.rerun()
     _closed = [e for e in _s.get("paper", [])
                if e.get("from_chart")]
@@ -15602,7 +15440,6 @@ def _education():
     # System playbook and Education Center removed from display;
     # their functions stay in the file, uncalled, as the restore path.
     _process_walkthrough()
-    _tc_training()
     _backtest_mode()
     st.info("🛠️ Pro Tools has its own tab now — tap 🛠️ Pro Tools at the top for heatmap, sizing, replay, paper trade & more.")
     _smax_glossary_popover()
@@ -15986,6 +15823,7 @@ tick(); setInterval(tick, 1000);
                        f"them overrides the governing line."))
     _board_header()
     st.session_state["_smax_snapshot"]=(SYM,float(spot),float(PDH),float(PDL),float(LG_DOWN_KILL if IS_SPY else (PDH+PDL)/2.0),float(st.session_state.get("budget_usd",250)))
+    _main_heatmap()
 
     # ---- Weekly ladder, loaded once here (2026-11-19):
     # the Long Game card in the primary block reads the ladder
