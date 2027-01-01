@@ -10638,6 +10638,7 @@ def _v3_render_ticker(sym, vix_now, is_crypto=False):
     except Exception as e:
         st.warning(f"The chart could not load right now ({e}).")
     _tv_bottom_pills("v3_ticker_chart_tf_tv")
+    _chart_paper(sym, st.session_state.get("v3_ticker_chart_tf_tv", "15m"), px, "ticker")
 
     # ---- market phase (the desk's own classify_phase engine) ----
     st.subheader("🧭 Market Phase")
@@ -14686,7 +14687,7 @@ _PT_FX = {"EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "USD"}
 def _pt_state():
     ss = st.session_state
     if "_pt_state" not in ss:
-        ss["_pt_state"] = {"alerts": [], "paper": [], "board": []}
+        ss["_pt_state"] = {"alerts": [], "paper": [], "board": [], "chart_paper": []}
     if not ss.get("_pt_ls_done"):
         ss["_pt_ls_tries"] = ss.get("_pt_ls_tries", 0) + 1
         if ss["_pt_ls_tries"] > 5:
@@ -14704,7 +14705,7 @@ def _pt_state():
                     try:
                         _d = json.loads(_v)
                         if isinstance(_d, dict):
-                            for _k in ("alerts", "paper", "board"):
+                            for _k in ("alerts", "paper", "board", "chart_paper"):
                                 if isinstance(_d.get(_k), list):
                                     ss["_pt_state"][_k] = _d[_k]
                     except Exception:
@@ -15311,6 +15312,125 @@ def _pt_board():
         _s["board"] = []
         _pt_save(_s)
         st.rerun()
+
+
+
+def _chart_paper(sym, tf, price, ctx):
+    """📝 Paper trade straight from the chart (Alexander,
+    2027-01-01): Buy/Sell under the chart, symbol/timeframe/price
+    prefilled from the chart on screen. Practice money only --
+    1 contract = $1 per point. Open positions live on this device
+    (same localStorage as Pro Tools); closing pays XP for rules
+    kept, never for guessing right. No extra fetch: marks use the
+    chart price already loaded, so fast load is untouched."""
+    try:
+        _px = float(price)
+    except (TypeError, ValueError):
+        return
+    if not _px or _px != _px:
+        return
+    _sym = _pt_norm(sym) or str(sym or "SPY").upper()
+    _tf = tf if tf in ("15m", "1D", "1W") else "15m"
+    _s = _pt_state()
+    _open = _s.setdefault("chart_paper", [])
+    _fmt = ".2f" if _px >= 10 else (".4f" if _px >= 0.1 else ".6f")
+    st.markdown(esc(f"**📝 Paper trade — {_sym} · {_tf} · "
+                    f"{_px:{_fmt}}** · practice money, "
+                    f"1 contract = $1 per point."))
+    _c1, _c2, _c3 = st.columns([1, 1.4, 1.4])
+    _n = _c1.number_input("Contracts", min_value=1, max_value=500,
+                          value=5, step=1, key=f"cp_n_{ctx}")
+    _rules = st.checkbox("Rules kept (line direction + trigger)",
+                         value=True, key=f"cp_rules_{ctx}")
+    def _open_pos(_side):
+        _open.append({
+            "id": f"{datetime.now(ET).strftime('%Y%m%d%H%M%S')}"
+                  f"-{len(_open)}-{_side}",
+            "date": datetime.now(ET).date().isoformat(),
+            "sym": _sym, "tf": _tf, "side": _side,
+            "n": int(_n), "entry": _px,
+            "rules": bool(_rules)})
+        _s["chart_paper"] = _open[-30:]
+        _pt_save(_s)
+        _tc = _tc_state()
+        _tc["xp"] = int(_tc["xp"]) + 5
+        _tc_save(_tc)
+        st.toast(f"Paper {_side} {_sym} x{int(_n)} @ "
+                 f"{_px:{_fmt}} · +5 XP", icon="📝")
+    if _c2.button("🟢 Buy paper", key=f"cp_buy_{ctx}",
+                  type="primary", use_container_width=True):
+        _open_pos("Long")
+        st.rerun()
+    if _c3.button("🔴 Sell paper", key=f"cp_sell_{ctx}",
+                  use_container_width=True):
+        _open_pos("Short")
+        st.rerun()
+    if not _open:
+        st.caption(esc("No open paper positions — tap Buy or "
+                       "Sell and it opens right here."))
+        _closed0 = [e for e in _s.get("paper", [])
+                    if e.get("from_chart")]
+        if _closed0:
+            _net0 = sum(float(e.get("pnl") or 0) for e in _closed0)
+            _wins0 = sum(1 for e in _closed0
+                         if float(e.get("pnl") or 0) > 0)
+            st.caption(esc(f"Chart paper record: {len(_closed0)} "
+                           f"closed · {_wins0}W/"
+                           f"{len(_closed0) - _wins0}L · "
+                           f"net ${_net0:+,.2f} (practice money)."))
+        return
+    _live = [p for p in _open if p.get("sym") == _sym]
+    _net_open = sum(
+        ((1 if p.get("side") == "Long" else -1)
+         * (_px - float(p.get("entry") or _px))
+         * int(p.get("n") or 0)) for p in _live)
+    st.markdown(esc(f"**Open paper positions: {len(_open)}**"
+                    + (f" · {_sym} unrealized "
+                       f"${_net_open:+,.2f}" if _live else "")))
+    for _i, _p in enumerate(list(_open)):
+        _same = _p.get("sym") == _sym
+        _dir = 1 if _p.get("side") == "Long" else -1
+        _pnl = (_dir * (_px - float(_p.get("entry") or _px))
+                * int(_p.get("n") or 0)) if _same else None
+        _row = (f"- {_p.get('sym')} {_p.get('side')} "
+                f"x{_p.get('n')} · {_p.get('tf')} · in @ "
+                f"{float(_p.get('entry') or 0):{_fmt}}"
+                + (f" · now {_px:{_fmt}} · "
+                   f"${_pnl:+,.2f}" if _same
+                   else " · pull this ticker up to close"))
+        _r1, _r2 = st.columns([3, 1])
+        _r1.markdown(esc(_row))
+        if _same and _r2.button("Close", key=f"cp_close_{ctx}_{_i}",
+                                use_container_width=True):
+            _xp = 15 if _p.get("rules") else 5
+            _s["paper"] = (_s.get("paper", []) + [{
+                "date": datetime.now(ET).date().isoformat(),
+                "sym": _p.get("sym"), "side": _p.get("side"),
+                "n": int(_p.get("n") or 0),
+                "entry": float(_p.get("entry") or 0),
+                "exit": _px, "pnl": float(_pnl),
+                "kept": list(_TC_RULES) if _p.get("rules") else [],
+                "xp": _xp, "tf": _p.get("tf"),
+                "from_chart": True}])[-90:]
+            _open.pop(_i)
+            _s["chart_paper"] = _open
+            _pt_save(_s)
+            _tc = _tc_state()
+            _tc["xp"] = int(_tc["xp"]) + _xp
+            _tc_save(_tc)
+            st.toast(f"Paper closed ${_pnl:+,.2f} · +{_xp} XP",
+                     icon="📝")
+            st.rerun()
+    _closed = [e for e in _s.get("paper", [])
+               if e.get("from_chart")]
+    if _closed:
+        _net = sum(float(e.get("pnl") or 0) for e in _closed)
+        _wins = sum(1 for e in _closed
+                    if float(e.get("pnl") or 0) > 0)
+        st.caption(esc(f"Chart paper record: {len(_closed)} "
+                       f"closed · {_wins}W/"
+                       f"{len(_closed) - _wins}L · "
+                       f"net ${_net:+,.2f} (practice money)."))
 
 
 def _pro_tools():
@@ -16741,6 +16861,7 @@ def _live_chart():
             SYM: cdf["close"].tolist(), "PDH": [f_pdh] * len(cdf), "PDL": [f_pdl] * len(cdf)},
             index=cdf["time"].tolist())
         st.line_chart(fallback_df, color=["#26A69A", "#D4AF37", "#7FB3FF"], height=320)
+    _chart_paper(SYM, st.session_state.get("tv_live_tf", "15m"), _c_px, "live")
     if _stretch and st.session_state.get("tv_live_tf", "15m") not in ("1D", "1W"):
         st.caption(esc("🧲 The solid purple line is the 15-minute 200 SMA; dashed purple lines are the stretch-zone boundaries (1.0% / 1.5% / 2.5% from the line, SPY-calibrated). The stretch gauge is a location read — where price sits against its average excursion — never a signal."))
     st.caption(esc("◆ A gold diamond over a candle marks a smart-money candle on this timeframe — volume at least 2× its trailing-20 median. \u25bc A blue triangle under a candle marks an absorption print — at least 2\u00d7 volume in a small-range candle: size traded, price went nowhere."))
