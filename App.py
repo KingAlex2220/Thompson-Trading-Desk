@@ -14604,7 +14604,7 @@ def _pt_css():
 
 
 
-def _pt_heatmap_tiles(_syms, _data):
+def _pt_heatmap_tiles(_syms, _data, _pinned=()):
     """Animated green/red tiles shared by Pro Tools + main page."""
     _tiles = []
     for _i, _s in enumerate(_syms):
@@ -14618,9 +14618,11 @@ def _pt_heatmap_tiles(_syms, _data):
                f"rgba(220,38,38,{_a:.2f})" if _pct < 0 else
                "rgba(100,116,139,.55)")
         _dec = 4 if _price < 10 else 2
+        _label = {"^VIX": "VIX", "BTC-USD": "BTC"}.get(_s, _s)
+        _pin = " 📌" if _s in _pinned else ""
         _tiles.append(
             f'<div class="pt-tile" style="background:{_bg};'
-            f'animation-delay:{_i * 45}ms"><b>{_pt_h(_s)}</b>'
+            f'animation-delay:{_i * 45}ms"><b>{_pt_h(_label)}{_pin}</b>'
             f'<div class="p">{_price:,.{_dec}f}</div>'
             f'<div class="c">{_pct:+.2f}%</div></div>')
     if _tiles:
@@ -14632,20 +14634,54 @@ def _pt_heatmap_tiles(_syms, _data):
     return bool(_tiles)
 
 
+# Pinned names never rotate out (Alexander, 2027-01-01); the rest of
+# the board rotates to the day's biggest movers from a broad pool.
+_HM_PINNED = ["SPY", "^VIX", "TSLA", "F"]
+_HM_POOL = ["QQQ", "DIA", "IWM", "NVDA", "AAPL", "MSFT", "AMZN",
+            "META", "GOOGL", "AVGO", "AMD", "NFLX", "JPM", "XOM",
+            "GLD", "TLT", "UNH", "LLY", "COST", "WMT", "HD", "PG",
+            "MA", "V", "DIS", "BA", "PLTR", "COIN", "MSTR", "SMCI",
+            "ARM", "INTC", "MU", "GS", "CAT", "CVX"]
+
+
+def _hm_rotating(_extra=()):
+    """Pinned SPY/VIX/TSLA/F + today's biggest movers, rotating.
+
+    Lazy by caller (Load button); two cached spark calls (5 min,
+    failures cache empty) cover pinned + pool + user extras. Movers
+    rank by absolute % vs prior close, so names rotate in and out
+    as the day moves. Returns (symbols_to_show, data) or ([], {}).
+    """
+    _extra = [s for s in dict.fromkeys(_extra)
+              if s and s not in _HM_PINNED][:8]
+    _all = list(dict.fromkeys(_HM_PINNED + _HM_POOL + _extra))
+    _data = {}
+    for _i in range(0, len(_all), 20):  # spark caps at 20 symbols
+        _data.update(_pt_spark(",".join(_all[_i:_i + 20])))
+    if not _data:
+        return [], {}
+    _movers = [s for s in _HM_POOL + _extra if s in _data]
+    _movers.sort(key=lambda s: abs(_data[s][1] or 0), reverse=True)
+    # User extras always show; pool names rotate by biggest move.
+    _show = [s for s in _HM_PINNED if s in _data]
+    _show += [s for s in _extra if s in _data]
+    _show += [s for s in _movers if s not in _extra][:8]
+    return _show, _data
+
+
 def _main_heatmap():
     """Heatmap right under the board (Alexander, 2027-01-01).
 
-    Lazy: header/input/button only until Load is tapped, then one
-    cached spark call (5 min) feeds animated tiles that stay up.
-    Context only -- the line still decides direction.
+    SPY, VIX, TSLA and Ford (F) are always pinned; the other tiles
+    rotate to the day's most important (biggest-moving) tickers.
+    Lazy: nothing fetches until Load is tapped. Context only --
+    the line still decides direction.
     """
     st.subheader("🔥 Market heatmap")
-    st.caption(esc("Green is up, red is down vs prior close. "
-                   "Context at a glance — the line still decides."))
-    _raw = st.text_input(
-        "Heatmap tickers (comma separated)",
-        value="SPY, QQQ, DIA, IWM, BTC, ETH, EURUSD, GLD, TLT, ^VIX",
-        key="main_hm_tickers")
+    st.caption(esc("📌 SPY · VIX · TSLA · Ford always here. The "
+                   "rest rotate to today's biggest movers. Green "
+                   "is up, red is down vs prior close — context "
+                   "only, the line still decides."))
     if st.button("🔥 Load heatmap", key="main_hm_btn",
                  type="primary", use_container_width=True):
         st.session_state["_main_hm_on"] = True
@@ -14653,44 +14689,43 @@ def _main_heatmap():
         st.caption(esc("Tap Load — nothing fetches until you do, "
                        "so the Desk stays fast."))
         return
-    _syms = [_pt_norm(s) for s in (_raw or "").split(",")]
-    _syms = [s for s in dict.fromkeys(_syms) if s][:20]
-    _data = _pt_spark(",".join(_syms)) if _syms else {}
+    _syms, _data = _hm_rotating()
     if not _data:
         st.caption(esc("Feed unavailable right now — try again "
                        "in a few minutes."))
         return
     _pt_css()
-    if not _pt_heatmap_tiles(_syms, _data):
-        st.caption(esc("No tiles came back for those tickers — "
-                       "check the symbols and tap Load again."))
+    if not _pt_heatmap_tiles(_syms, _data, _pinned=_HM_PINNED):
+        st.caption(esc("No tiles came back — try again in a "
+                       "few minutes."))
         return
-    st.caption(esc("Vs prior close, delayed public data, cached "
-                   "5 minutes. Edit tickers above anytime; "
-                   "full watchlist lives in 🛠️ Pro Tools."))
+    st.caption(esc("📌 pinned · other tiles = today's biggest "
+                   "movers, rotating as the day moves. Vs prior "
+                   "close, delayed public data, cached 5 minutes."))
 
 
 def _pt_watchlist():
-    st.markdown(esc("**🔥 Watchlist heatmap** — your tickers, "
-                    "green/red at a glance. Stocks, ETFs, crypto "
-                    "(BTC), forex (EURUSD) all work."))
-    _raw = st.text_input("Tickers (comma separated)",
-                         value="SPY, QQQ, DIA, IWM, BTC, ETH, "
-                               "EURUSD, GLD, TLT, ^VIX",
-                         key="pt_wl")
+    st.markdown(esc("**🔥 Watchlist heatmap** — 📌 SPY · VIX · "
+                    "TSLA · Ford always here, the rest rotate to "
+                    "today's biggest movers. Add your own tickers "
+                    "below and they always show too (stocks, ETFs, "
+                    "crypto BTC, forex EURUSD all work)."))
+    _raw = st.text_input("Your extra tickers (comma separated)",
+                         value="", key="pt_wl",
+                         placeholder="e.g. BTC, EURUSD, NVDA")
     if not st.button("🔥 Load heatmap", key="pt_wl_btn",
                      type="primary"):
         st.caption(esc("Tap Load — nothing fetches until you do."))
         return
-    _syms = [_pt_norm(s) for s in _raw.split(",")]
-    _syms = [s for s in dict.fromkeys(_syms) if s][:20]
-    _data = _pt_spark(",".join(_syms))
+    _extra = [_pt_norm(s) for s in (_raw or "").split(",")]
+    _syms, _data = _hm_rotating(_extra)
     if not _data:
         st.caption(esc("Feed unavailable right now — try again "
                        "in a few minutes."))
         return
-    _pt_heatmap_tiles(_syms, _data)
-    st.caption(esc("Vs prior close, delayed public data, cached "
+    _pt_heatmap_tiles(_syms, _data, _pinned=_HM_PINNED)
+    st.caption(esc("📌 pinned · movers rotate by biggest % move "
+                   "vs prior close, delayed public data, cached "
                    "5 minutes. Context only — the line decides."))
 
 
