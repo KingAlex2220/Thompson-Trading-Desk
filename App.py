@@ -14856,26 +14856,56 @@ def _pt_catalysts():
                     "only; the line still decides direction."))
     _now = datetime.now(ET)
     _day = _now.date()
-    def _next_weekday(d, hh, mm):
-        _dt = datetime(d.year, d.month, d.day, hh, mm, tzinfo=ET)
-        while _dt <= _now or _dt.weekday() >= 5:
+    _holidays = globals().get("LG_MARKET_HOLIDAYS", frozenset())
+    def _is_trading_day(d):
+        return d.weekday() < 5 and d not in _holidays
+    def _at(d, hh, mm):
+        return datetime(d.year, d.month, d.day, hh, mm, tzinfo=ET)
+    def _next_session(d, hh, mm):
+        # Next open/close on a real trading day: skip weekends AND
+        # exchange holidays (Fri Jan 1, 2027 is closed, so the next
+        # open is Mon Jan 4 — never the holiday itself).
+        _dt = _at(d, hh, mm)
+        while _dt <= _now or not _is_trading_day(_dt.date()):
             _dt += timedelta(days=1)
         return _dt
-    _pt_countdown("Next market open (9:30 AM)", _next_weekday(_day, 9, 30), _now)
-    _pt_countdown("Next market close (4:00 PM)", _next_weekday(_day, 16, 0), _now)
+    def _expiry_dt(friday):
+        # A Friday-holiday expiry is listed the prior trading day
+        # (Fri Jan 1, 2027 -> Thu Dec 31, 2026), never the holiday.
+        _d = friday
+        while not _is_trading_day(_d):
+            _d -= timedelta(days=1)
+        return _d, _at(_d, 16, 0)
+    _next_open = _next_session(_day, 9, 30)
+    if not _is_trading_day(_day):
+        _why = ("weekend" if _day.weekday() >= 5
+                else "exchange holiday")
+        st.markdown(esc(
+            f"🔒 **Market closed today** ({_why}) — next open "
+            f"**{_next_open.strftime('%a %b %d, %I:%M %p ET')}**."))
+    _pt_countdown("Next market open (9:30 AM)", _next_open, _now)
+    _pt_countdown("Next market close (4:00 PM)",
+                  _next_session(_day, 16, 0), _now)
     _fri = _day + timedelta(days=(4 - _day.weekday()) % 7)
-    _fri_dt = datetime(_fri.year, _fri.month, _fri.day, 16, 0, tzinfo=ET)
+    _exp_day, _fri_dt = _expiry_dt(_fri)
     if _fri_dt <= _now:
-        _fri_dt += timedelta(days=7)
-    _pt_countdown("Weekly options expiry (Friday)", _fri_dt, _now)
+        _fri += timedelta(days=7)
+        _exp_day, _fri_dt = _expiry_dt(_fri)
+    _exp_label = ("Weekly options expiry (Friday)"
+                  if _exp_day == _fri else
+                  "Weekly options expiry (shifted — Friday holiday)")
+    _pt_countdown(_exp_label, _fri_dt, _now)
     _first = _day.replace(day=1)
-    _opex = _first + timedelta(days=(4 - _first.weekday()) % 7 + 14)
-    _opex_dt = datetime(_opex.year, _opex.month, _opex.day, 16, 0, tzinfo=ET)
+    _opex_fri = _first + timedelta(days=(4 - _first.weekday()) % 7 + 14)
+    _opex_day, _opex_dt = _expiry_dt(_opex_fri)
     if _opex_dt <= _now:
         _nm = (_first + timedelta(days=32)).replace(day=1)
-        _opex = _nm + timedelta(days=(4 - _nm.weekday()) % 7 + 14)
-        _opex_dt = datetime(_opex.year, _opex.month, _opex.day, 16, 0, tzinfo=ET)
-    _pt_countdown("Monthly OPEX (3rd Friday)", _opex_dt, _now)
+        _opex_fri = _nm + timedelta(days=(4 - _nm.weekday()) % 7 + 14)
+        _opex_day, _opex_dt = _expiry_dt(_opex_fri)
+    _opex_label = ("Monthly OPEX (3rd Friday)"
+                   if _opex_day == _opex_fri else
+                   "Monthly OPEX (shifted — Friday holiday)")
+    _pt_countdown(_opex_label, _opex_dt, _now)
     st.divider()
     _name = st.text_input("Your event (earnings, CPI, jobs…)",
                           key="pt_cat_name")
