@@ -15070,11 +15070,93 @@ def _pt_replay_body():
                         f"{_step}/{len(_today_bars)} · "
                         f"{_last['dt'].strftime('%I:%M %p')} close "
                         f"**{_last['close']:.2f}**"))
+    # Real TradingView-style candles (not a line chart): the old
+    # st.line_chart auto-scaled 400-1000 and drew nothing visible
+    # (Alexander screenshot 2027-01-01). Tight domain from shown
+    # candles + PDH/PDL only — future bars never widen the scale.
     _df = pd.DataFrame({
-        "Close": [b["close"] for b in _shown],
-        "Yesterday high": [_pdh] * len(_shown),
-        "Yesterday low": [_pdl] * len(_shown)})
-    st.line_chart(_df, height=240)
+        "time": [b["dt"].strftime("%-I:%M %p") for b in _shown],
+        "open": [b["open"] for b in _shown],
+        "high": [b["high"] for b in _shown],
+        "low": [b["low"] for b in _shown],
+        "close": [b["close"] for b in _shown]})
+    _vals = [b["low"] for b in _shown] + [b["high"] for b in _shown]
+    if _pdh:
+        _vals.append(_pdh)
+    if _pdl:
+        _vals.append(_pdl)
+    _lo, _hi = min(_vals), max(_vals)
+    _pad = max((_hi - _lo) * 0.04, 0.25)
+    _pscale = {"zero": False, "domain": [_lo - _pad, _hi + _pad],
+               "nice": False}
+    _paxis = {"orient": "right", "grid": True,
+              "gridColor": "#1E222D", "labelColor": "#D6DAE2",
+              "labelFontSize": 12, "labelPadding": 4,
+              "tickCount": 6, "labels": True, "ticks": True,
+              "format": ".2f", "domainColor": "#2A2E39",
+              "tickColor": "#2A2E39", "title": None}
+    _times = _df["time"].tolist()
+    _xvals = _times[::5] if len(_times) > 6 else _times
+    _xaxis = {"labels": True, "ticks": True, "title": None,
+              "labelAngle": 0, "labelOverlap": "greedy",
+              "labelFontSize": 11, "labelColor": "#787B86",
+              "tickColor": "#2A2E39", "grid": False,
+              "values": _xvals}
+    _layers = [
+        {"mark": {"type": "rule", "size": 1, "opacity": 0.8},
+         "encoding": {
+             "x": {"field": "time", "type": "ordinal",
+                   "title": None, "axis": _xaxis},
+             "y": {"field": "low", "type": "quantitative",
+                   "scale": _pscale, "title": None,
+                   "axis": _paxis},
+             "y2": {"field": "high"},
+             "color": {"condition": {
+                 "test": "datum.close >= datum.open",
+                 "value": "#26A69A"}, "value": "#EF5350"}}},
+        {"mark": {"type": "bar", "size": 14, "cornerRadius": 2},
+         "transform": [
+             {"calculate": "max(datum.open, datum.close)",
+              "as": "bodyTop"},
+             {"calculate": "min(datum.open, datum.close)",
+              "as": "bodyBottom"}],
+         "encoding": {
+             "x": {"field": "time", "type": "ordinal"},
+             "y": {"field": "bodyTop", "type": "quantitative",
+                   "scale": _pscale},
+             "y2": {"field": "bodyBottom"},
+             "color": {"condition": {
+                 "test": "datum.close >= datum.open",
+                 "value": "#26A69A"}, "value": "#EF5350"},
+             "tooltip": [{"field": "time", "title": "Candle"},
+                         {"field": "open", "format": ".2f"},
+                         {"field": "high", "format": ".2f"},
+                         {"field": "low", "format": ".2f"},
+                         {"field": "close", "format": ".2f"}]}}]
+    for _lvl, _col, _name in ((_pdh, "#D4AF37", "Yesterday high"),
+                              (_pdl, "#7FB3FF", "Yesterday low")):
+        if _lvl:
+            _layers.append({
+                "data": {"values": [{"level": _lvl,
+                                     "kind": _name}]},
+                "mark": {"type": "rule", "strokeWidth": 2,
+                         "color": _col},
+                "encoding": {
+                    "y": {"field": "level",
+                          "type": "quantitative",
+                          "scale": _pscale},
+                    "tooltip": [{"field": "kind"},
+                                {"field": "level",
+                                 "title": "Price",
+                                 "format": ".2f"}]}})
+    _tv_ohlc_legend("SPY", _df, "15m replay")
+    _tv_render_chart(_df, {
+        "height": 440, "background": "#131722",
+        "padding": {"left": 2, "right": 68, "top": 6,
+                    "bottom": 26},
+        "config": _v3_chart_config(), "layer": _layers})
+    st.caption(esc("Gold line = yesterday high · blue line = "
+                   "yesterday low · tap a candle for OHLC."))
     _score = st.session_state.get("pt_rp_score", [0, 0])
     st.caption(esc(f"Next-candle calls: {_score[0]}/{_score[1]} "
                    f"right. The real lesson: would the Money "
