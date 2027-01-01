@@ -348,7 +348,8 @@ def _smax_ask_answer(q, sym, spot, pdh, pdl, gov, budget, private):
     'can I scalp calls?' never gets the weekly-line answer."""
     _q = re.sub(r"\s+", " ", (q or "").lower()).strip()
     spot, pdh, pdl, gov = float(spot), float(pdh), float(pdl), float(gov)
-    _side = "CALLS only" if spot > gov else "PUTS only"
+    _up = _spy_line_up(spot, gov) if sym == "SPY" else spot > gov
+    _side = "CALLS only" if _up else "PUTS only"
     _dist = spot - gov
     _menu = _smax_menu(private)
     if not _q:
@@ -473,15 +474,17 @@ def _smax_ask_answer(q, sym, spot, pdh, pdl, gov, budget, private):
     if _smax_has(_q, "why") and _smax_has(_q, "put", "puts", "call", "calls", "direction"):
         return (f"Because of the line, not a guess: {sym} at {spot:.2f} is "
                 f"{'above' if spot > gov else 'at or below'} the governing "
-                f"line {gov:.2f} ({abs(_dist):.2f} pts away), so the path of "
-                f"least resistance points {'up — CALLS only' if spot > gov else 'down — PUTS only'}. "
+                f"line {gov:.2f} ({abs(_dist):.2f} pts away); the last "
+                f"completed weekly close sets the side, so the path of "
+                f"least resistance points {'up — CALLS only' if _up else 'down — PUTS only'}. "
                 f"Intraday reads (meter, scalp) never override that. Entry "
                 f"still needs a trigger — direction alone is not a trade.")
     if "should i" not in _q and (_smax_has(_q, "line", "direction", "calls", "puts", "call", "put")
             or "which way" in _q or "buying puts" in _q or "buying calls" in _q):
         return (f"The governing line is {gov:.2f}. {sym} at {spot:.2f} is "
-                f"{'above' if spot > gov else 'at or below'} it, so desk "
-                f"direction is {_side}. Intraday reads never override that line.")
+                f"{'above' if spot > gov else 'at or below'} it; desk "
+                f"direction is {_side} from the last completed weekly "
+                f"close. Intraday reads never override that line.")
     # --- should I buy/sell (personal advice guardrail) ---
     if "should i" in _q or _smax_has(_q, "recommend", "advice"):
         return (f"I can't tell you to buy or sell — education only, you place "
@@ -688,8 +691,9 @@ def _smax_tools(sym, spot, pdh, pdl, gov, budget, private=False):
             _m1.metric(sym, f"{_live:.2f}")
             _m2.metric("Governing line", f"{gov:.2f}",
                        f"{_live - gov:+.2f} pts")
-            _m3.metric("Direction", "CALLS only" if _live > gov else "PUTS only")
-            _side_now = "CALLS" if _live > gov else "PUTS"
+            _dir_up = _spy_line_up(_live, gov) if sym == "SPY" else _live > gov
+            _m3.metric("Direction", "CALLS only" if _dir_up else "PUTS only")
+            _side_now = "CALLS" if _dir_up else "PUTS"
             _prev = st.session_state.get("_smax_last_side")
             if _prev and _prev != _side_now:
                 st.toast(f"Line flipped — desk direction is now {_side_now} only.",
@@ -2928,6 +2932,44 @@ def _header_frame(bar_list, meta_price, ext_bars, now, is_crypto=False, gb=3.0, 
 
 @st.cache_data(ttl=300, show_spinner=False)
 @st.cache_data(ttl=300, show_spinner=False)
+def _week_complete(monday, now, crypto=False):
+    """True once a calendar week's last session has closed.
+
+    Holiday-shortened weeks complete on their last trading day
+    (Thu Dec 31, 2026, because Fri Jan 1, 2027 is closed), and a
+    normal week completes Friday 16:00 ET -- so on the holiday,
+    weekend, or Friday evening that week's close IS the last
+    completed weekly close, never still "forming". Crypto weeks
+    complete at the next Monday (UTC).
+    """
+    if crypto:
+        return now.date() >= monday + timedelta(days=7)
+    last = monday + timedelta(days=4)
+    holidays = globals().get("LG_MARKET_HOLIDAYS", frozenset())
+    while last.weekday() >= 5 or last in holidays:
+        last -= timedelta(days=1)
+    return now >= datetime(last.year, last.month, last.day, 16, 0,
+                           tzinfo=ET)
+
+
+def _last_completed_weekly_close(sym="SPY", crypto=False, fallback=None):
+    """Last COMPLETED weekly close (forming week excluded; a
+    holiday/weekend-completed week included)."""
+    try:
+        closes, forming = load_weekly_closes(sym, crypto)
+        done = closes[:-1] if (forming and len(closes) > 1) else closes
+        return float(done[-1]) if done else fallback
+    except Exception:
+        return fallback
+
+
+def _spy_line_up(fallback_spot=None, line=729.10):
+    """SPY line direction from the last completed WEEKLY close vs
+    729.10 -- an intraday poke never flips the side. Falls back to
+    spot only if weekly data is unreachable."""
+    wc = _last_completed_weekly_close("SPY", False, fallback_spot)
+    return bool(wc is not None and float(wc) > line)
+
 def load_weekly_ladder(sym="SPY", crypto=False):
     """Weekly extremes from 6 months of daily bars: (ladder_highs, ladder_lows)
     for completed weeks, oldest first. His targets live deep — below the current
@@ -2937,7 +2979,8 @@ def load_weekly_ladder(sym="SPY", crypto=False):
     res = data["chart"]["result"][0]
     ts = res["timestamp"]; q = res["indicators"]["quote"][0]
     _tz = UTC if crypto else ET
-    today = datetime.now(_tz).date()
+    _now = datetime.now(_tz)
+    today = _now.date()
     monday = today - timedelta(days=today.weekday())
     wks = {}
     for i, t in enumerate(ts):
@@ -2945,7 +2988,8 @@ def load_weekly_ladder(sym="SPY", crypto=False):
         if q["close"][i] is None:
             continue
         wk = d - timedelta(days=d.weekday())
-        if wk >= monday:
+        if wk > monday or (wk == monday
+                           and not _week_complete(wk, _now, crypto)):
             continue
         wks.setdefault(wk, []).append((q["high"][i], q["low"][i]))
     highs = [round(max(b[0] for b in wks[w]), 2) for w in sorted(wks)]
@@ -2965,7 +3009,8 @@ def load_weekly_closes(sym="SPY", crypto=False):
     res = data["chart"]["result"][0]
     ts = res["timestamp"]; q = res["indicators"]["quote"][0]
     _tz = UTC if crypto else ET
-    today = datetime.now(_tz).date()
+    _now = datetime.now(_tz)
+    today = _now.date()
     monday = today - timedelta(days=today.weekday())
     wks = {}
     for i, t in enumerate(ts):
@@ -2976,7 +3021,12 @@ def load_weekly_closes(sym="SPY", crypto=False):
         wks[wk] = q["close"][i]  # timestamps ascend: the last write is the week's last close
     ordered = sorted(wks)
     closes = [round(wks[w], 2) for w in ordered]
-    forming = bool(ordered) and ordered[-1] >= monday
+    # Forming only while that week can still trade: a holiday-
+    # shortened week (Thu Dec 31, 2026 close, Fri Jan 1 closed),
+    # a weekend, or Friday after 16:00 ET means the latest week
+    # is COMPLETED and its close governs the line.
+    forming = bool(ordered) and ordered[-1] >= monday and \
+        not _week_complete(ordered[-1], _now, crypto)
     return closes, forming
 
 
@@ -15706,12 +15756,16 @@ def _sa_flip():
          "🔴🐻 LINE DOWN — PUTS ONLY"),
         f"Last weekly close {_last_done:.2f} vs line "
         f"{LG_DOWN_KILL:.2f}.",
-        f"This week so far: {_forming_px:.2f} — "
-        + (f"needs a Friday close {abs(_need):.2f} pts "
-           f"{'higher' if _need > 0 else 'lower'} to flip."
-           if (_forming_px > LG_DOWN_KILL) == _up else
-           "already across the line — if Friday closes here, "
-           "THE LINE FLIPS and the side changes."),
+        (f"This week so far: {_forming_px:.2f} — "
+         + (f"needs a Friday close {abs(_need):.2f} pts "
+            f"{'higher' if _need > 0 else 'lower'} to flip."
+            if (_forming_px > LG_DOWN_KILL) == _up else
+            "already across the line — if Friday closes here, "
+            "THE LINE FLIPS and the side changes.")
+         if _forming else
+         f"That week is closed at {_last_done:.2f} — the side "
+         f"above stands until next week's close crosses "
+         f"{LG_DOWN_KILL:.2f}."),
         "Until that Friday close prints, trade the current side "
         "only. No hedging, no guessing the flip early.",
     ])
@@ -16322,7 +16376,7 @@ tick(); setInterval(tick, 1000);
         _smax_gov = LG_DOWN_KILL if IS_SPY else (_h_pdh + _h_pdl) / 2.0
         _g1, _g2, _g3 = st.columns(3)
         _g1.metric("Governing line", f"{_smax_gov:.2f}", f"{_h_px - _smax_gov:+.2f} pts")
-        _g2.metric("Desk direction", "CALLS only" if _h_px > _smax_gov else "PUTS only")
+        _g2.metric("Desk direction", "CALLS only" if (_spy_line_up(_h_px, _smax_gov) if IS_SPY else _h_px > _smax_gov) else "PUTS only")
         _g3.metric("Budget", f"${float(st.session_state.get('budget_usd', 250)):,.0f}")
         if _hf["caption"]:
             st.caption(esc(_hf["caption"]))
@@ -16351,14 +16405,14 @@ tick(); setInterval(tick, 1000);
                                  intraday_bars=_hb, crypto=IS_CRYPTO,
                                  guard=(GB, GG),
                                  pdh=_h_pdh, pdl=_h_pdl,
-                                 gov_up=_h_px > (LG_DOWN_KILL if IS_SPY else (_h_pdh + _h_pdl) / 2.0))
+                                 gov_up=(_spy_line_up(_h_px) if IS_SPY else _h_px > (_h_pdh + _h_pdl) / 2.0))
         _gov_line = LG_DOWN_KILL if IS_SPY else (_h_pdh + _h_pdl) / 2.0
-        _gov_up = _h_px > _gov_line
+        _gov_up = _spy_line_up(_h_px, _gov_line) if IS_SPY else _h_px > _gov_line
         _gov_name = ("weekly line 729.10" if IS_SPY else
                      f"{SYM} governing line (PDH/PDL midpoint {_gov_line:.2f})")
         st.caption(esc(f"🧭 **Governing line — {_gov_name}:** price is "
-                       f"{'above' if _gov_up else 'at or below'} it, so "
-                       f"desk direction is **{'CALLS only' if _gov_up else 'PUTS only'}**. "
+                       f"{'above' if _h_px > _gov_line else 'at or below'} it; the last completed weekly close sets desk direction: "
+                       f"**{'CALLS only' if _gov_up else 'PUTS only'}**. "
                        f"The intraday PDH/PDL read above, the pivot box "
                        f"(15m · Scalp / Daily / Weekly — 15m is the scalping "
                        f"timeframe), Market Phase and the momentum meter "
@@ -16398,7 +16452,7 @@ tick(); setInterval(tick, 1000);
         # pivot box, phase and momentum meter are context inside
         # this direction and never override it.
         _kill = LG_DOWN_KILL if IS_SPY else (PDH + PDL) / 2.0
-        _up = _spot > _kill
+        _up = _spy_line_up(_spot, _kill) if IS_SPY else _spot > _kill
         _tier_idx = int(st.session_state.get("long_game_tier", LG_TIER_DEFAULT) or 0)
         _tier_pts = LG_TIERS_PTS[_tier_idx]
         _target = _spot + _tier_pts if _up else _spot - _tier_pts
@@ -17014,7 +17068,7 @@ tick(); setInterval(tick, 1000);
             st.caption(esc(f"🔄 Re-prices every 60 seconds · last tick {datetime.now(ET).strftime('%-I:%M:%S %p ET')}"))
         _generic_liquidity(spot)
 
-    _render_my_fill_form(spot, up_default=(spot > (LG_DOWN_KILL if IS_SPY else (PDH+PDL)/2.0)))
+    _render_my_fill_form(spot, up_default=(_spy_line_up(spot) if IS_SPY else spot > (PDH+PDL)/2.0))
 
     # Market Phase sits WITH the liquidity pick (the owner,
     # 2026-12-10): primary signal + phase read together just below
@@ -17119,7 +17173,8 @@ tick(); setInterval(tick, 1000);
                     if _b["date"] <= eval_date:
                         _lg_wk.setdefault(_b["date"] - timedelta(days=_b["date"].weekday()), []).append(_b)
                 _lg_cur = eval_date - timedelta(days=eval_date.weekday())
-                _lg_wc = [_lg_wk[w][-1]["close"] for w in sorted(_lg_wk) if w < _lg_cur]
+                _lg_wc = [_lg_wk[w][-1]["close"] for w in sorted(_lg_wk)
+                          if w < _lg_cur or (w == _lg_cur and _week_complete(w, datetime.now(ET)))]
             except Exception:
                 _lg_wc = []
             _lgpyr = long_game_pyramid(_lg_wc, _lg_up, _lg_kill)
@@ -17150,7 +17205,7 @@ tick(); setInterval(tick, 1000);
         _lg_n = st.number_input("Contracts", min_value=1, max_value=100, value=1, step=1, key="long_game_contracts",
                                 help="How many Long Game contracts the card plans around — the premium, the flip ladder and the model ladder all recompute to it. A planning figure only; the scanner budget box at the top is separate and untouched.")
         _lg_line = LG_DOWN_KILL if IS_SPY else round((PDH + PDL) / 2, 2)
-        _lg_up = spot > _lg_line
+        _lg_up = _spy_line_up(spot, _lg_line) if IS_SPY else spot > _lg_line
         _lg_kill = _lg_line
         # ── STRIKE TIERS (2026-12-02): the strike is a
         # distance tier off spot — 40 OTM by default, 50 / 60
@@ -17287,7 +17342,8 @@ tick(); setInterval(tick, 1000);
                     if _b["date"] <= eval_date:
                         _lg_wk.setdefault(_b["date"] - timedelta(days=_b["date"].weekday()), []).append(_b)
                 _lg_cur = eval_date - timedelta(days=eval_date.weekday())
-                _lg_wc = [_lg_wk[w][-1]["close"] for w in sorted(_lg_wk) if w < _lg_cur]
+                _lg_wc = [_lg_wk[w][-1]["close"] for w in sorted(_lg_wk)
+                          if w < _lg_cur or (w == _lg_cur and _week_complete(w, datetime.now(ET)))]
             except Exception:
                 _lg_wc = []
             _lgpyr = long_game_pyramid(_lg_wc, _lgf_call, _lgf_kill)
