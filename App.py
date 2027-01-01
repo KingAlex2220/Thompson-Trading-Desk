@@ -10208,9 +10208,9 @@ def _tv_render_chart(df,spec,height=440):
 
 
 def _tv_bottom_pills(key):
-    if key not in st.session_state:
-        st.session_state[key]="15m"
-    st.segmented_control("Timeframe",["15m","1D","1W"],key=key,label_visibility="collapsed")
+    # 15m only (Alexander, 2027-01-01): daily/weekly charts removed.
+    st.session_state[key]="15m"
+    st.segmented_control("Timeframe",["15m"],key=key,label_visibility="collapsed")
     st.caption("Tap or drag on the chart to read a candle · pinch to zoom the page · double-tap to clear.")
 
 def _tv_ohlc_legend(sym_label, df, tf_label):
@@ -10926,35 +10926,17 @@ def _v3_render_ticker(sym, vix_now, is_crypto=False):
         st.caption(f"{esc(sym)} · Live candlestick chart")
     else:
         st.subheader("📈 Live candlestick chart")
-    tf = st.session_state.get("v3_ticker_chart_tf_tv", "15m")
-    if tf not in ("15m", "1D", "1W"):
-        tf = "15m"
-    tf = {"15m": "15-minute", "1D": "Daily", "1W": "Weekly"}[tf]
+    st.session_state["v3_ticker_chart_tf_tv"] = "15m"
     try:
-        if tf == "Weekly":
-            wk, _mw = _v3_load_weekly(sym)
-            cdf = _v3_chart_df(wk)
-            _tv_ohlc_legend(sym, cdf, "1W")
-            _tv_render_chart(cdf, _v3_candle_spec(cdf))
-            st.caption("Weekly candles, last 2 years · gold line = 20-week average · blue line = 50-week average · volume bars below · "
-                       f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
-        elif tf == "Daily":
-            dy, _md = _v3_load_daily(sym, "6mo")
-            cdf = _v3_chart_df(dy)
-            _tv_ohlc_legend(sym, cdf, "1D")
-            _tv_render_chart(cdf, _v3_candle_spec(cdf))
-            st.caption("Daily candles, last 6 months · gold line = 20-day average · blue line = 50-day average · volume bars below · "
+        bars15c, _sp15c = _v3_load_15m(sym)
+        if bars15c:
+            vdf = _v3_chart_df_15m(bars15c)
+            _tv_ohlc_legend(sym, vdf, "15m")
+            _tv_render_chart(vdf, _v3_candle_spec_15m(vdf))
+            st.caption("15-minute candles, last 5 trading days, regular session (9:30am–4:00pm ET) · volume bars below · dashed lines mark each day's range from its first 15-minute candle (red = support, green = resistance — drawn once that candle closes) · "
                        f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
         else:
-            bars15c, _sp15c = _v3_load_15m(sym)
-            if bars15c:
-                vdf = _v3_chart_df_15m(bars15c)
-                _tv_ohlc_legend(sym, vdf, "15m")
-                _tv_render_chart(vdf, _v3_candle_spec_15m(vdf))
-                st.caption("15-minute candles, last 5 trading days, regular session (9:30am–4:00pm ET) · volume bars below · dashed lines mark each day's range from its first 15-minute candle (red = support, green = resistance — drawn once that candle closes) · "
-                           f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
-            else:
-                st.info("No 15-minute bars came back right now — try the Weekly view.")
+            st.info("No 15-minute bars came back right now — try again in a minute.")
     except Exception as e:
         st.warning(f"The chart could not load right now ({e}).")
     _tv_bottom_pills("v3_ticker_chart_tf_tv")
@@ -11552,37 +11534,17 @@ def _v3_render_view():
         st.subheader(f"📊 {esc(vix_name)}")
     else:
         st.subheader("📊 VIX — live candlestick chart")
-    vix_tf = st.selectbox("VIX chart timeframe", ["15-minute", "Daily", "Weekly"], key="v3_vix_chart_tf",
-                          label_visibility="collapsed")
-    st.caption(f"VIX · Live candlestick chart ({vix_tf.lower()})")
+    st.session_state["v3_vix_chart_tf"] = "15-minute"
+    st.caption("VIX · Live candlestick chart (15-minute)")
     try:
-        if vix_tf == "Weekly":
-            vix_wk, _vmw = _v3_load_weekly("^VIX")
-            if vix_wk:
-                wdf = _v3_chart_df(vix_wk)
-                st.vega_lite_chart(wdf, _v3_candle_spec(wdf, force_volume=True), width="stretch")
-                st.caption("Weekly candles, last 2 years · gold line = 20-week average · blue line = 50-week average · volume bars below · "
-                           f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
-            else:
-                st.info("No weekly VIX bars came back right now — the VIX number above is still live.")
-        elif vix_tf == "Daily":
-            vix_dy, _vmd = _v3_load_daily("^VIX", "6mo")
-            if vix_dy:
-                ddf = _v3_chart_df(vix_dy)
-                st.vega_lite_chart(ddf, _v3_candle_spec(ddf, force_volume=True), width="stretch")
-                st.caption("Daily candles, last 6 months · gold line = 20-day average · blue line = 50-day average · volume bars below · "
-                           f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
-            else:
-                st.info("No daily VIX bars came back right now — the VIX number above is still live.")
+        vix15, _vix_spot = _v3_load_15m("^VIX")
+        if vix15:
+            vdf = _v3_chart_df_15m(vix15)
+            st.vega_lite_chart(vdf, _v3_candle_spec_15m(vdf, show_sr=False, force_volume=True), width="stretch")
+            st.caption("15-minute candles, last 5 trading days, regular session (9:30am–4:00pm ET) · volume bars below · "
+                       f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
         else:
-            vix15, _vix_spot = _v3_load_15m("^VIX")
-            if vix15:
-                vdf = _v3_chart_df_15m(vix15)
-                st.vega_lite_chart(vdf, _v3_candle_spec_15m(vdf, show_sr=False, force_volume=True), width="stretch")
-                st.caption("15-minute candles, last 5 trading days, regular session (9:30am–4:00pm ET) · volume bars below · "
-                           f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
-            else:
-                st.info("No 15-minute VIX bars came back right now — the VIX number above is still live.")
+            st.info("No 15-minute VIX bars came back right now — the VIX number above is still live.")
     except Exception as e:
         st.warning(f"The VIX chart could not load right now ({e}).")
 
@@ -15772,7 +15734,7 @@ def _chart_paper(sym, tf, price, ctx):
     if not _px or _px != _px:
         return
     _sym = _pt_norm(sym) or str(sym or "SPY").upper()
-    _tf = tf if tf in ("15m", "1D", "1W") else "15m"
+    _tf = "15m"
     _s = _pt_state()
     _open = _s.setdefault("chart_paper", [])
     _fmt = ".2f" if _px >= 10 else (".4f" if _px >= 0.1 else ".6f")
@@ -17758,35 +17720,20 @@ def _live_chart():
             for _k in ("dn1.0", "up1.0", "dn1.5", "up1.5", "dn2.5", "up2.5"):
                 if _s_lo <= _stretch["levels"][_k] <= _s_hi:
                     _stretch_lv.append((_stretch["levels"][_k], [4, 3], 1))
-        _ltf = st.session_state.get("tv_live_tf", "15m")
-        if _ltf in ("1D", "1W"):
-            if _ltf == "1W":
-                _wk, _mw = _v3_load_weekly(SYM); _cdf2 = _v3_chart_df(_wk)
-            else:
-                _dy, _md = _v3_load_daily(SYM, "6mo"); _cdf2 = _v3_chart_df(_dy)
-            _tv_ohlc_legend(SYM, _cdf2, _ltf)
-            _tv_render_chart(_cdf2, _v3_candle_spec(_cdf2))
-            st.caption(esc(
-                ("Weekly candles, last 2 years · gold line = 20-week average · blue line = 50-week average"
-                 if _ltf == "1W" else
-                 "Daily candles, last 6 months · gold line = 20-day average · blue line = 50-day average")
-                + " · volume bars below · prices on the right · tap any candle for its open, high, low and close."))
-            _tv_bottom_pills("tv_live_tf")
-        else:
-            _tv_ohlc_legend(SYM, cdf, "15m")
-        if _ltf not in ("1D", "1W"):
-            st.caption(esc(f"Yesterday high {f_pdh:.2f} (gold line) · Yesterday low {f_pdl:.2f} (blue line)"
-                       + (f" · governing line {LG_DOWN_KILL:.2f} (dashed amber)" if IS_SPY else "")
-                       + " · tap any candle to see its open, high, low and close."))
-            _tv_render_chart(cdf, _candle_spec(f_pdh, f_pdl, _stretch_lv, gov_lv=(LG_DOWN_KILL if IS_SPY else (f_pdh + f_pdl) / 2.0)))
-            _tv_bottom_pills("tv_live_tf")
+        st.session_state["tv_live_tf"] = "15m"
+        _tv_ohlc_legend(SYM, cdf, "15m")
+        st.caption(esc(f"Yesterday high {f_pdh:.2f} (gold line) · Yesterday low {f_pdl:.2f} (blue line)"
+                   + (f" · governing line {LG_DOWN_KILL:.2f} (dashed amber)" if IS_SPY else "")
+                   + " · tap any candle to see its open, high, low and close."))
+        _tv_render_chart(cdf, _candle_spec(f_pdh, f_pdl, _stretch_lv, gov_lv=(LG_DOWN_KILL if IS_SPY else (f_pdh + f_pdl) / 2.0)))
+        _tv_bottom_pills("tv_live_tf")
     except Exception:
         fallback_df = pd.DataFrame({
             SYM: cdf["close"].tolist(), "PDH": [f_pdh] * len(cdf), "PDL": [f_pdl] * len(cdf)},
             index=cdf["time"].tolist())
         st.line_chart(fallback_df, color=["#26A69A", "#D4AF37", "#7FB3FF"], height=320)
     _chart_paper(SYM, st.session_state.get("tv_live_tf", "15m"), _c_px, "live")
-    if _stretch and st.session_state.get("tv_live_tf", "15m") not in ("1D", "1W"):
+    if _stretch:
         st.caption(esc("🧲 The solid purple line is the 15-minute 200 SMA; dashed purple lines are the stretch-zone boundaries (1.0% / 1.5% / 2.5% from the line, SPY-calibrated). The stretch gauge is a location read — where price sits against its average excursion — never a signal."))
     st.caption(esc("◆ A gold diamond over a candle marks a smart-money candle on this timeframe — volume at least 2× its trailing-20 median. \u25bc A blue triangle under a candle marks an absorption print — at least 2\u00d7 volume in a small-range candle: size traded, price went nowhere."))
     _mode = "15m"
