@@ -9755,7 +9755,7 @@ def _tl_render_pivot_box(sym, spot, recent_closes=None,
 # ---------------- candlestick charts (Vega-Lite) — modern look, volume
 # panels and 15m day-range lines ported from Alfa Trading v3.2/v3.3
 # (2026-12-09) ----------------
-def _v3_volume_panel(x_field, vmax=None):
+def _v3_volume_panel(x_field, vmax=None, x_axis=None):
     """Volume bars under the candles (v3.2): one bar per candle,
     colored by whether that candle closed up or down, with the volume
     in the tooltip. Shares the candle x-axis. (v3.3: when every bar
@@ -9771,7 +9771,7 @@ def _v3_volume_panel(x_field, vmax=None):
         "mark": {"type": "bar", "size": 9, "cornerRadius": 2, "opacity": 0.55},
         "encoding": {
             "x": {"field": x_field, "type": "ordinal", "title": None,
-                  "axis": {"labels": False, "ticks": False, "grid": False}},
+                  "axis": x_axis if x_axis is not None else {"labels": False, "ticks": False, "grid": False}},
             "y": y_enc,
             "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"},
                       "value": "#EF5350"},
@@ -9917,6 +9917,23 @@ def _tv_ohlc_legend(sym_label, df, tf_label):
     except Exception:
         pass
 
+def _tv_sparse_date_axis(df):
+    """Clean TV-style bottom axis: ~6 short date labels, no pileup."""
+    vals=[]
+    try:
+        dates=[str(x) for x in df["date"].tolist()]
+        n=len(dates)
+        if n:
+            idx=sorted(set(round(i*(n-1)/5) for i in range(6))) if n>6 else list(range(n))
+            vals=[dates[i] for i in idx]
+    except Exception:
+        vals=[]
+    ax={"labelAngle":0,"labelOverlap":"greedy","labelFontSize":11,
+        "labelColor":"#787B86","tickColor":"#2A2E39","grid":False,
+        "labelExpr":"['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][parseInt(slice(datum.value,5,7))-1] + ' ' + parseInt(slice(datum.value,8,10))"}
+    if vals: ax["values"]=vals
+    return ax
+
 def _v3_candle_spec(df=None, force_volume=False):
     """Modern look (v3.2): rounded candle bodies, vivid emerald/rose
     colors, hairline wicks, faint gridlines, no chart border, plus a
@@ -9926,8 +9943,12 @@ def _v3_candle_spec(df=None, force_volume=False):
     layers = [
         {"mark": {"type": "rule", "size": 1, "opacity": 0.7},
          "encoding": {
-             "x": {"field": "date", "type": "ordinal", "title": None},
-             "y": {"field": "low", "type": "quantitative", "scale": {"zero": False}, "title": None},
+             "x": {"field": "date", "type": "ordinal", "title": None,
+                   "axis": {"labels": False, "ticks": False, "grid": False} if (_v3_has_volume(df) or force_volume) else _tv_sparse_date_axis(df)},
+             "y": {"field": "low", "type": "quantitative", "scale": {"zero": False}, "title": None,
+                   "axis": {"orient": "right", "grid": True, "gridColor": "#1E222D",
+                            "labelColor": "#B2B5BE", "labelFontSize": 11, "tickCount": 6,
+                            "domainColor": "#2A2E39", "tickColor": "#2A2E39"}},
              "y2": {"field": "high"},
              "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"}, "value": "#EF5350"}}},
         {"mark": {"type": "bar", "size": 9, "cornerRadius": 2},
@@ -9953,7 +9974,7 @@ def _v3_candle_spec(df=None, force_volume=False):
         return {"background": "#131722", "config": _v3_chart_config(),
                 "resolve": {"scale": {"x": "shared"}},
                 "vconcat": [{"height": 380, "layer": layers},
-                            _v3_volume_panel("date", vmax=_v3_max_volume(df))]}
+                            _v3_volume_panel("date", vmax=_v3_max_volume(df), x_axis=_tv_sparse_date_axis(df))]}
     return {"height": 440, "background": "#131722",
             "config": _v3_chart_config(), "layer": layers}
 
