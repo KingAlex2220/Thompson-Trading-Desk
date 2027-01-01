@@ -9955,14 +9955,14 @@ def _tv_price_scale_axis(df):
         lo = hi = None
     if lo is None or hi is None or hi <= lo:
         return {"zero": False}, {"orient": "right", "grid": True,
-                "gridColor": "#1E222D", "labelColor": "#B2B5BE",
-                "labelFontSize": 11, "tickCount": 6, "labels": True, "ticks": True,
+                "gridColor": "#1E222D", "labelColor": "#D6DAE2",
+                "labelFontSize": 12, "labelPadding": 4, "tickCount": 6, "labels": True, "ticks": True,
                 "domainColor": "#2A2E39", "tickColor": "#2A2E39"}
     _pad = max((hi - lo) * 0.03, abs(hi) * 0.001, 1e-6)
     _fmt = ".2f" if hi >= 10 else (".4f" if hi >= 0.1 else ".6f")
     scale = {"zero": False, "domain": [lo - _pad, hi + _pad], "nice": False}
     axis = {"orient": "right", "grid": True, "gridColor": "#1E222D",
-            "labelColor": "#B2B5BE", "labelFontSize": 11, "tickCount": 6, "labels": True, "ticks": True,
+            "labelColor": "#D6DAE2", "labelFontSize": 12, "labelPadding": 4, "tickCount": 6, "labels": True, "ticks": True,
             "format": _fmt, "domainColor": "#2A2E39",
             "tickColor": "#2A2E39", "title": None}
     return scale, axis
@@ -10003,11 +10003,11 @@ def _v3_candle_spec(df=None, force_volume=False):
     _tvp, _tvl = _tv_crosshair("date")
     layers = layers + _tvl
     if _v3_has_volume(df) or force_volume:
-        return {"background": "#131722", "config": _v3_chart_config(), "padding": {"left": 2, "right": 58, "top": 6, "bottom": 26},
+        return {"background": "#131722", "config": _v3_chart_config(), "padding": {"left": 2, "right": 68, "top": 6, "bottom": 26},
                 "resolve": {"scale": {"x": "shared", "y": "independent"}},
                 "vconcat": [{"height": 310, "width": "container", "layer": layers},
                             _v3_volume_panel("date", vmax=_v3_max_volume(df), x_axis=_tv_sparse_date_axis(df))]}
-    return {"height": 440, "background": "#131722",
+    return {"height": 440, "background": "#131722", "padding": {"left": 2, "right": 68, "top": 6, "bottom": 26},
             "config": _v3_chart_config(), "layer": layers}
 
 
@@ -10074,11 +10074,11 @@ def _v3_candle_spec_15m(df=None, show_sr=True, force_volume=False):
     _tvp, _tvl = _tv_crosshair("time")
     layers = layers + _tvl
     if _v3_has_volume(df) or force_volume:
-        return {"background": "#131722", "config": _v3_chart_config(), "padding": {"left": 2, "right": 58, "top": 6, "bottom": 26},
+        return {"background": "#131722", "config": _v3_chart_config(), "padding": {"left": 2, "right": 68, "top": 6, "bottom": 26},
                 "resolve": {"scale": {"x": "shared", "y": "independent"}},
                 "vconcat": [{"height": 310, "width": "container", "layer": layers},
                             _v3_volume_panel("time", vmax=_v3_max_volume(df))]}
-    return {"height": 440, "background": "#131722",
+    return {"height": 440, "background": "#131722", "padding": {"left": 2, "right": 68, "top": 6, "bottom": 26},
             "config": _v3_chart_config(), "layer": layers}
 
 
@@ -14669,6 +14669,691 @@ def _muse_supercharge():
         """, unsafe_allow_html=True)
 
 
+
+# ================= PRO TOOLS HUB (Alexander, 2027-01-01) =================
+# Ten money's-worth tools, one lazy hub: nothing fetches or computes
+# until Open is tapped, and only the selected tool renders. Local
+# state (alerts, paper trades, leaderboard) lives in this browser's
+# localStorage -- no server data, Desk load speed untouched.
+_PT_LS_KEY = "thompson_desk_pro_tools_v1"
+_PT_TOOLS = ["🔥 Watchlist", "⏳ Catalysts", "🧮 Position size",
+             "🛡️ Risk meter", "⏪ Replay", "🔔 Alerts",
+             "🧲 Magnet options", "🗓️ Weekly card",
+             "📝 Paper trade", "🏆 Leaderboard"]
+_PT_FX = {"EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "USD"}
+
+
+def _pt_state():
+    ss = st.session_state
+    if "_pt_state" not in ss:
+        ss["_pt_state"] = {"alerts": [], "paper": [], "board": []}
+    if not ss.get("_pt_ls_done"):
+        ss["_pt_ls_tries"] = ss.get("_pt_ls_tries", 0) + 1
+        if ss["_pt_ls_tries"] > 5:
+            ss["_pt_ls_done"] = True
+        else:
+            try:
+                _v = _v3_ls_eval(
+                    f"(localStorage.getItem('{_PT_LS_KEY}') ?? '')",
+                    "pt_ls_load")
+            except Exception:
+                _v = None
+            if _v is not None:
+                ss["_pt_ls_done"] = True
+                if _v:
+                    try:
+                        _d = json.loads(_v)
+                        if isinstance(_d, dict):
+                            for _k in ("alerts", "paper", "board"):
+                                if isinstance(_d.get(_k), list):
+                                    ss["_pt_state"][_k] = _d[_k]
+                    except Exception:
+                        pass
+    return ss["_pt_state"]
+
+
+def _pt_save(state):
+    try:
+        _s = json.dumps(state, separators=(",", ":"))
+        _v3_ls_eval(f"localStorage.setItem('{_PT_LS_KEY}', "
+                    f"{json.dumps(_s)})",
+                    "pt_ls_save_" + str(abs(hash(_s)) % 10**8))
+    except Exception:
+        pass
+
+
+def _pt_norm(raw):
+    s = re.sub(r"[^A-Z0-9.\-^=]", "", str(raw or "").strip().upper())
+    if not s:
+        return ""
+    if len(s) == 6 and s[:3] in _PT_FX and s[3:] in _PT_FX:
+        return s + "=X"
+    if "-" not in s and s in CRYPTO_BASES:
+        return s + "-USD"
+    return s
+
+
+def _pt_h(x):
+    return (str(x).replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+@st.cache_data(ttl=300, show_spinner=False, max_entries=32)
+def _pt_spark(symbols_csv):
+    """{symbol: (price, pct_vs_prior_close)}; {} on failure."""
+    out = {}
+    syms = [s for s in symbols_csv.split(",") if s][:20]
+    if not syms:
+        return out
+    try:
+        data = _fetch(
+            "https://query1.finance.yahoo.com/v7/finance/spark"
+            "?symbols=" + urllib.parse.quote(",".join(syms), safe=",")
+            + "&range=5d&interval=1d", timeout=4, attempts=1)
+    except Exception:
+        return out
+    for item in ((data.get("spark") or {}).get("result") or []):
+        resp = (item.get("response") or [{}])[0]
+        meta = resp.get("meta") or {}
+        closes = [c for c in ((resp.get("indicators") or {})
+                              .get("quote") or [{}])[0]
+                  .get("close") or [] if c]
+        price = meta.get("regularMarketPrice")
+        if price is None and closes:
+            price = closes[-1]
+        if not price:
+            continue
+        prior = closes[-2] if len(closes) >= 2 else None
+        pct = ((float(price) / float(prior) - 1) * 100
+               if prior else None)
+        out[item.get("symbol")] = (float(price), pct)
+    return out
+
+
+def _pt_css():
+    st.markdown("""
+    <style>
+    @keyframes ptPop{from{opacity:0;transform:translateY(8px) scale(.98)}
+      to{opacity:1;transform:none}}
+    .pt-tile{border-radius:14px;padding:12px 10px;text-align:center;
+      color:#fff;animation:ptPop .45s ease both;
+      box-shadow:0 8px 22px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18)}
+    .pt-tile b{font-size:1.02rem;letter-spacing:.02em}
+    .pt-tile .p{font-size:.9rem;opacity:.92}
+    .pt-tile .c{font-size:1.12rem;font-weight:800}
+    .pt-card{border-radius:18px;padding:18px;color:#f4f6ff;
+      background:linear-gradient(135deg,#141b38,#1d1440 55%,#0d2b33);
+      box-shadow:0 0 0 1px rgba(124,92,255,.45),0 12px 34px rgba(0,0,0,.4);
+      animation:ptPop .5s ease both;line-height:1.55}
+    @media (prefers-reduced-motion:reduce){.pt-tile,.pt-card{animation:none}}
+    </style>""", unsafe_allow_html=True)
+
+
+def _pt_watchlist():
+    st.markdown(esc("**🔥 Watchlist heatmap** — your tickers, "
+                    "green/red at a glance. Stocks, ETFs, crypto "
+                    "(BTC), forex (EURUSD) all work."))
+    _raw = st.text_input("Tickers (comma separated)",
+                         value="SPY, QQQ, DIA, IWM, BTC, ETH, "
+                               "EURUSD, GLD, TLT, ^VIX",
+                         key="pt_wl")
+    if not st.button("🔥 Load heatmap", key="pt_wl_btn",
+                     type="primary"):
+        st.caption(esc("Tap Load — nothing fetches until you do."))
+        return
+    _syms = [_pt_norm(s) for s in _raw.split(",")]
+    _syms = [s for s in dict.fromkeys(_syms) if s][:20]
+    _data = _pt_spark(",".join(_syms))
+    if not _data:
+        st.caption(esc("Feed unavailable right now — try again "
+                       "in a few minutes."))
+        return
+    _tiles = []
+    for _i, _s in enumerate(_syms):
+        _got = _data.get(_s)
+        if not _got:
+            continue
+        _price, _pct = _got
+        _pct = _pct or 0.0
+        _a = min(0.92, 0.28 + abs(_pct) * 0.22)
+        _bg = (f"rgba(22,163,74,{_a:.2f})" if _pct > 0 else
+               f"rgba(220,38,38,{_a:.2f})" if _pct < 0 else
+               "rgba(100,116,139,.55)")
+        _dec = 4 if _price < 10 else 2
+        _tiles.append(
+            f'<div class="pt-tile" style="background:{_bg};'
+            f'animation-delay:{_i * 45}ms"><b>{_pt_h(_s)}</b>'
+            f'<div class="p">{_price:,.{_dec}f}</div>'
+            f'<div class="c">{_pct:+.2f}%</div></div>')
+    st.markdown('<div style="display:grid;'
+                'grid-template-columns:repeat(auto-fill,'
+                'minmax(104px,1fr));gap:9px">'
+                + "".join(_tiles) + "</div>",
+                unsafe_allow_html=True)
+    st.caption(esc("Vs prior close, delayed public data, cached "
+                   "5 minutes. Context only — the line decides."))
+
+
+def _pt_countdown(label, when, now):
+    _secs = int((when - now).total_seconds())
+    if _secs < 0:
+        _txt = "passed"
+    else:
+        _d, _r = divmod(_secs, 86400)
+        _h, _r = divmod(_r, 3600)
+        _m = _r // 60
+        _txt = (f"in {_d}d {_h}h {_m}m" if _d else
+                f"in {_h}h {_m}m" if _h else f"in {_m}m")
+    st.markdown(esc(f"- **{label}** — "
+                    f"{when.strftime('%a %b %d, %I:%M %p ET')} · "
+                    f"**{_txt}**"))
+
+
+def _pt_catalysts():
+    st.markdown(esc("**⏳ Catalyst countdown** — the clocks that "
+                    "matter, plus your own event. Timing facts "
+                    "only; the line still decides direction."))
+    _now = datetime.now(ET)
+    _day = _now.date()
+    def _next_weekday(d, hh, mm):
+        _dt = datetime(d.year, d.month, d.day, hh, mm, tzinfo=ET)
+        while _dt <= _now or _dt.weekday() >= 5:
+            _dt += timedelta(days=1)
+        return _dt
+    _pt_countdown("Next market open (9:30 AM)", _next_weekday(_day, 9, 30), _now)
+    _pt_countdown("Next market close (4:00 PM)", _next_weekday(_day, 16, 0), _now)
+    _fri = _day + timedelta(days=(4 - _day.weekday()) % 7)
+    _fri_dt = datetime(_fri.year, _fri.month, _fri.day, 16, 0, tzinfo=ET)
+    if _fri_dt <= _now:
+        _fri_dt += timedelta(days=7)
+    _pt_countdown("Weekly options expiry (Friday)", _fri_dt, _now)
+    _first = _day.replace(day=1)
+    _opex = _first + timedelta(days=(4 - _first.weekday()) % 7 + 14)
+    _opex_dt = datetime(_opex.year, _opex.month, _opex.day, 16, 0, tzinfo=ET)
+    if _opex_dt <= _now:
+        _nm = (_first + timedelta(days=32)).replace(day=1)
+        _opex = _nm + timedelta(days=(4 - _nm.weekday()) % 7 + 14)
+        _opex_dt = datetime(_opex.year, _opex.month, _opex.day, 16, 0, tzinfo=ET)
+    _pt_countdown("Monthly OPEX (3rd Friday)", _opex_dt, _now)
+    st.divider()
+    _name = st.text_input("Your event (earnings, CPI, jobs…)",
+                          key="pt_cat_name")
+    _c1, _c2 = st.columns(2)
+    _date = _c1.date_input("Event date", value=_day, key="pt_cat_date")
+    _time = _c2.time_input("Event time (ET)", value=dtime(8, 30),
+                           key="pt_cat_time")
+    if _name.strip():
+        _when = datetime(_date.year, _date.month, _date.day,
+                         _time.hour, _time.minute, tzinfo=ET)
+        _pt_countdown(_name.strip()[:60], _when, _now)
+        st.caption(esc("Binary event = smaller size or sit out. "
+                       "No hedging, no guessing — patience."))
+
+
+def _pt_ladder(n):
+    if n <= 1:
+        return "sell the 1 contract at +80–100%"
+    if n == 2:
+        return "1 at +50%, 1 at +100%"
+    if n == 3:
+        return "1 at +50%, 1 at +100%, 1 runner"
+    _half = n // 2
+    _rest = n - _half
+    return (f"{_half} at +50%, {max(0, _rest - 1)} at +100%, "
+            f"1 runner")
+
+
+def _pt_position():
+    st.markdown(esc("**🧮 Position size calculator** — budget "
+                    "first, contracts second. Max loss is the "
+                    "premium paid, known before you enter."))
+    _c1, _c2 = st.columns(2)
+    _budget = _c1.number_input("Budget for this idea ($)",
+                               min_value=0.0, value=230.0,
+                               step=10.0, key="pt_pos_budget")
+    _prem = _c2.number_input("Contract premium ($)",
+                             min_value=0.01, value=0.40,
+                             step=0.05, key="pt_pos_prem")
+    _c3, _c4 = st.columns(2)
+    _acct = _c3.number_input("Account size ($)", min_value=0.0,
+                             value=1000.0, step=50.0,
+                             key="pt_pos_acct")
+    _otm = _c4.number_input("Strike distance OTM (pts)",
+                            min_value=0.0, value=8.0, step=1.0,
+                            key="pt_pos_otm")
+    _per = _prem * 100
+    _n = int(_budget // _per) if _per > 0 else 0
+    if _n < 1:
+        st.markdown(esc(f"**0 contracts** — one contract costs "
+                        f"${_per:,.0f}, over your "
+                        f"${_budget:,.0f} budget. Cheaper strike "
+                        f"or no trade; never squeeze size."))
+        return
+    _cost = _n * _per
+    _m1, _m2, _m3 = st.columns(3)
+    _m1.metric("Contracts", _n)
+    _m2.metric("Total cost / max loss", f"${_cost:,.0f}")
+    _m3.metric("% of account",
+               f"{100 * _cost / _acct:.1f}%" if _acct else "n/a")
+    st.markdown(esc(f"**Bank ladder:** {_pt_ladder(_n)}."))
+    st.markdown(esc(
+        f"**Bank prices:** +50% = ${_prem * 1.5:.2f} · "
+        f"+100% = ${_prem * 2:.2f} · +80% = ${_prem * 1.8:.2f}."))
+    st.markdown(esc(
+        f"**Magnet math:** strike sits {_otm:.0f} pts away — "
+        f"the underlying must travel about "
+        f"{_otm + _prem:.1f} pts for intrinsic breakeven at "
+        f"expiry. Cheap ticket, defined risk, explosive travel "
+        f"is the whole point."))
+    if _acct and _cost / _acct > 0.25:
+        st.markdown(esc("⚠️ **Over 25% of account on one idea** — "
+                        "size follows the journaled record. "
+                        "Consider fewer contracts."))
+
+
+def _pt_risk():
+    st.markdown(esc("**🛡️ Risk meter** — total exposure vs your "
+                    "account and daily loss limit, in plain "
+                    "sight before you add anything."))
+    _c1, _c2 = st.columns(2)
+    _acct = _c1.number_input("Account size ($)", min_value=1.0,
+                             value=1000.0, step=50.0,
+                             key="pt_risk_acct")
+    _limit = _c2.number_input("Daily loss limit ($)",
+                              min_value=0.0, value=150.0,
+                              step=10.0, key="pt_risk_limit")
+    _open = []
+    for _i in range(3):
+        _open.append(st.number_input(
+            f"Open position {_i + 1} cost ($, 0 if none)",
+            min_value=0.0, value=0.0, step=10.0,
+            key=f"pt_risk_open_{_i}"))
+    _today = st.number_input("Realized P&L today ($, − if down)",
+                             value=0.0, step=10.0,
+                             key="pt_risk_today")
+    _exposure = sum(_open)
+    _pct = 100 * _exposure / _acct
+    _room = _limit + min(0.0, _today)
+    st.progress(min(1.0, _exposure / _acct),
+                text=esc(f"Exposure ${_exposure:,.0f} of "
+                         f"${_acct:,.0f} ({_pct:.0f}%)"))
+    _m1, _m2 = st.columns(2)
+    _m1.metric("Cash uncommitted", f"${max(0.0, _acct - _exposure):,.0f}")
+    _m2.metric("Daily loss room left", f"${_room:,.0f}")
+    if _room <= 0:
+        st.markdown(esc("🛑 **Daily loss limit hit — done for "
+                        "today.** Notebook closed, tomorrow is a "
+                        "new line."))
+    elif _pct > 60:
+        st.markdown(esc("⚠️ **Heavy exposure.** Cash is a "
+                        "position — no new idea until something "
+                        "banks or exits."))
+    elif _pct > 30:
+        st.markdown(esc("🟡 **Moderate exposure.** One idea at a "
+                        "time; adds only on confirmation."))
+    else:
+        st.markdown(esc("🟢 **Light exposure.** Room to wait for "
+                        "the trigger — patience is the position."))
+
+
+def _pt_replay():
+    st.markdown(esc("**⏪ Trade replay** — step candle by candle "
+                    "through a past SPY session. Future hidden. "
+                    "Call the next candle, then reveal."))
+    if not st.button("⏪ Load recent sessions", key="pt_rp_load",
+                     type="primary"):
+        st.caption(esc("Tap Load — 15m SPY, cached an hour."))
+        return
+    st.session_state["_pt_rp_on"] = True
+    st.rerun()
+
+
+def _pt_replay_body():
+    _today = datetime.now(ET).date()
+    _bars = _bt_load("SPY", "15m",
+                     (_today - timedelta(days=59)).isoformat(),
+                     _today.isoformat())
+    if not _bars:
+        st.caption(esc("No bars came back — try again shortly."))
+        return
+    _days = {}
+    for _b in _bars:
+        _days.setdefault(_b["date"], []).append(_b)
+    _dates = sorted(_days)[-12:]
+    _pick = st.selectbox("Session", _dates[::-1],
+                         format_func=lambda d: d.strftime("%a %b %d"),
+                         key="pt_rp_day")
+    _idx = sorted(_days).index(_pick)
+    _prior = _days[sorted(_days)[_idx - 1]] if _idx else []
+    _pdh = max((b["high"] for b in _prior), default=None)
+    _pdl = min((b["low"] for b in _prior), default=None)
+    _today_bars = _days[_pick]
+    _key = f"pt_rp_step_{_pick.isoformat()}"
+    _step = int(st.session_state.get(_key, 3))
+    _step = max(1, min(_step, len(_today_bars)))
+    _shown = _today_bars[:_step]
+    _last = _shown[-1]
+    if _pdh and _pdl:
+        st.markdown(esc(f"Yesterday high **{_pdh:.2f}** · "
+                        f"yesterday low **{_pdl:.2f}** · candle "
+                        f"{_step}/{len(_today_bars)} · "
+                        f"{_last['dt'].strftime('%I:%M %p')} close "
+                        f"**{_last['close']:.2f}**"))
+    _df = pd.DataFrame({
+        "Close": [b["close"] for b in _shown],
+        "Yesterday high": [_pdh] * len(_shown),
+        "Yesterday low": [_pdl] * len(_shown)})
+    st.line_chart(_df, height=240)
+    _score = st.session_state.get("pt_rp_score", [0, 0])
+    st.caption(esc(f"Next-candle calls: {_score[0]}/{_score[1]} "
+                   f"right. The real lesson: would the Money "
+                   f"Candle rules have you in, out, or waiting?"))
+    if _step >= len(_today_bars):
+        st.markdown(esc("**Session complete.** Close "
+                        f"{_last['close']:.2f}. Reset to run it "
+                        "again."))
+        if st.button("↺ Replay again", key="pt_rp_reset"):
+            st.session_state[_key] = 3
+            st.rerun()
+        return
+    _guess = st.segmented_control("Next candle closes…",
+                                  ["⬆️ Up", "⬇️ Down"],
+                                  key="pt_rp_guess")
+    if st.button("▶️ Reveal next candle", key="pt_rp_next",
+                 type="primary"):
+        _nxt = _today_bars[_step]
+        if _guess:
+            _right = ((_nxt["close"] > _last["close"])
+                      == (_guess == "⬆️ Up"))
+            _score = [_score[0] + (1 if _right else 0),
+                      _score[1] + 1]
+            st.session_state["pt_rp_score"] = _score
+            st.toast("Right call ✅" if _right else
+                     "Wrong — evidence over anticipation.",
+                     icon="⏪")
+        st.session_state[_key] = _step + 1
+        st.rerun()
+
+
+def _pt_alerts():
+    st.markdown(esc("**🔔 Alerts center** — price alerts checked "
+                    "in-app while the Desk is open. For pings "
+                    "while you sleep or work, your Muse watches "
+                    "levels for you (⚡ card below)."))
+    _s = _pt_state()
+    with st.form("pt_alert_form"):
+        _c1, _c2, _c3 = st.columns(3)
+        _sym = _c1.text_input("Symbol", value="SPY", key="pt_al_sym")
+        _dir = _c2.selectbox("When price goes", ["Above", "Below"],
+                             key="pt_al_dir")
+        _lvl = _c3.number_input("Level", min_value=0.0, value=729.10,
+                                step=0.5, key="pt_al_lvl")
+        if st.form_submit_button("➕ Add alert"):
+            _n = _pt_norm(_sym)
+            if _n and _lvl > 0:
+                _s["alerts"] = (_s["alerts"] + [{
+                    "sym": _n, "dir": _dir, "level": float(_lvl),
+                    "hit": False}])[-20:]
+                _pt_save(_s)
+                st.toast(f"Alert set: {_n} {_dir.lower()} {_lvl}",
+                         icon="🔔")
+    if not _s["alerts"]:
+        st.caption(esc("No alerts yet — add your line, PDH/PDL, "
+                       "or a bank target above."))
+        return
+    if st.button("🔔 Check alerts now", key="pt_al_check",
+                 type="primary"):
+        _syms = ",".join(sorted({a["sym"] for a in _s["alerts"]}))
+        _data = _pt_spark(_syms)
+        for _a in _s["alerts"]:
+            _got = _data.get(_a["sym"])
+            if _got:
+                _a["last"] = _got[0]
+                _a["hit"] = (_got[0] >= _a["level"]
+                             if _a["dir"] == "Above"
+                             else _got[0] <= _a["level"])
+        _pt_save(_s)
+    for _i, _a in enumerate(_s["alerts"]):
+        _last = _a.get("last")
+        _status = ("🚨 **TRIGGERED**" if _a.get("hit") else
+                   "watching")
+        st.markdown(esc(
+            f"- **{_a['sym']}** {_a['dir'].lower()} "
+            f"**{_a['level']:.2f}**"
+            + (f" · last {_last:.2f}" if _last else "")
+            + f" · {_status}"))
+        if st.button("✕ Remove", key=f"pt_al_del_{_i}"):
+            _s["alerts"].pop(_i)
+            _pt_save(_s)
+            st.rerun()
+
+
+def _pt_magnet():
+    st.markdown(esc("**🧲 Magnet options snapshot** — cheap SPY "
+                    "tickets in the line's direction, 7–10 pts "
+                    "out highlighted. Delayed Nasdaq chain; "
+                    "confirm live premium at your broker."))
+    _c1, _c2, _c3 = st.columns(3)
+    _side = _c1.segmented_control("Direction", ["Puts", "Calls"],
+                                  default="Puts", key="pt_mg_side")
+    _cap = _c2.number_input("Max premium ($)", min_value=0.05,
+                            value=0.60, step=0.05, key="pt_mg_cap")
+    _when = _c3.segmented_control("Expiry", ["This Friday",
+                                             "Next Friday"],
+                                  default="This Friday",
+                                  key="pt_mg_exp")
+    if not st.button("🧲 Load magnet snapshot", key="pt_mg_btn",
+                     type="primary"):
+        st.caption(esc("Tap Load — one cached chain call."))
+        return
+    _spot_got = _pt_spark("SPY").get("SPY")
+    if not _spot_got:
+        st.caption(esc("SPY spot unavailable right now."))
+        return
+    _spot = _spot_got[0]
+    _today = datetime.now(ET).date()
+    _fri = _today + timedelta(days=(4 - _today.weekday()) % 7)
+    if _when == "Next Friday" or _fri == _today:
+        _fri += timedelta(days=7)
+    _rows = load_chain(_fri.isoformat(),
+                       "put" if _side == "Puts" else "call",
+                       _spot)
+    _cheap = [r for r in _rows
+              if 0 < (r.get("Ask") or 0) <= _cap]
+    _cheap.sort(key=lambda r: (0 if 7 <= r["OTM"] <= 10 else 1,
+                               r["Ask"], -r["Activity"]))
+    st.markdown(esc(f"SPY **{_spot:.2f}** · {_side} expiring "
+                    f"**{_fri.strftime('%a %b %d')}** · "
+                    f"{len(_cheap)} contracts at or under "
+                    f"${_cap:.2f} ask."))
+    if not _cheap:
+        st.caption(esc("Nothing that cheap in the delayed chain "
+                       "— raise the cap or wait. Never force it."))
+        return
+    for _r in _cheap[:10]:
+        _star = "⭐ " if 7 <= _r["OTM"] <= 10 else ""
+        st.markdown(esc(
+            f"- {_star}**{_r['Strike']:.0f}{_side[0]}** · "
+            f"{_r['OTM']:.1f} pts out · bid ${_r['Bid']:.2f} / "
+            f"ask ${_r['Ask']:.2f} · vol {_r['Volume']} · "
+            f"OI {_r['Open Int']}"))
+    st.caption(esc("⭐ = the 7–10 pt magnet zone. Size it with "
+                   "🧮 Position size, bank on the ladder, runner "
+                   "hunts the diamond. Education only."))
+
+
+def _pt_weekly():
+    st.markdown(esc("**🗓️ Weekly review card** — your week on "
+                    "one shareable card, built from your "
+                    "discipline journal and paper trades."))
+    _tc = _tc_state()
+    _s = _pt_state()
+    _floor = (datetime.now(ET).date()
+              - timedelta(days=6)).isoformat()
+    _j = [e for e in _tc["journal"] if e.get("date", "") >= _floor]
+    _p = [e for e in _s["paper"] if e.get("date", "") >= _floor]
+    _net = sum(float(e.get("result") or 0) for e in _j)
+    _wins = sum(1 for e in _j if float(e.get("result") or 0) > 0)
+    _disc = (round(100 * sum(len(e.get("kept", [])) for e in _j)
+                   / max(1, 6 * len(_j))) if _j else 0)
+    _paper_net = sum(float(e.get("pnl") or 0) for e in _p)
+    _lines = [
+        "🗓️ THE THOMPSON LINE — WEEKLY REVIEW",
+        f"Trades journaled: {len(_j)} · {_wins}W/"
+        f"{len(_j) - _wins}L · net ${_net:+,.0f}",
+        f"Discipline: {_disc}% rules kept · "
+        f"XP {int(_tc['xp'])} · streak {int(_tc['streak'])}d",
+        f"Paper trades: {len(_p)} · paper P&L ${_paper_net:+,.0f}",
+        "One line, one direction, and patience.",
+        "Evidence over anticipation. thompsontradingdesk.com",
+    ]
+    st.markdown('<div class="pt-card">'
+                + "<br>".join(_pt_h(x) for x in _lines)
+                + "</div>", unsafe_allow_html=True)
+    st.caption(esc("Copy-ready version:"))
+    st.code("\n".join(_lines), language=None)
+    if not _j and not _p:
+        st.caption(esc("Journal a trade in 🎮 Train the Process "
+                       "and this card fills itself."))
+
+
+def _pt_paper():
+    st.markdown(esc("**📝 Paper trade mode** — practice the "
+                    "process, earn XP for discipline, risk "
+                    "nothing. XP pays for rules kept, never "
+                    "for guessing right."))
+    _s = _pt_state()
+    with st.form("pt_paper_form"):
+        _c1, _c2, _c3 = st.columns(3)
+        _sym = _c1.text_input("Symbol", value="SPY",
+                              key="pt_pp_sym")
+        _side = _c2.selectbox("Side", ["Puts", "Calls"],
+                              key="pt_pp_side")
+        _n = _c3.number_input("Contracts", min_value=1, value=5,
+                              step=1, key="pt_pp_n")
+        _c4, _c5 = st.columns(2)
+        _entry = _c4.number_input("Entry premium ($)",
+                                  min_value=0.01, value=0.40,
+                                  step=0.05, key="pt_pp_entry")
+        _exit = _c5.number_input("Exit premium ($)",
+                                 min_value=0.0, value=0.60,
+                                 step=0.05, key="pt_pp_exit")
+        _kept = st.multiselect("Rules you kept", _TC_RULES,
+                               default=_TC_RULES, key="pt_pp_kept")
+        if st.form_submit_button("📝 Save paper trade"):
+            _pnl = (_exit - _entry) * 100 * int(_n)
+            _xp = 5 * len(_kept) + (10 if len(_kept) == 6 else 0)
+            _s["paper"] = (_s["paper"] + [{
+                "date": datetime.now(ET).date().isoformat(),
+                "sym": _pt_norm(_sym) or "SPY", "side": _side,
+                "n": int(_n), "entry": float(_entry),
+                "exit": float(_exit), "pnl": float(_pnl),
+                "kept": list(_kept), "xp": _xp}])[-90:]
+            _pt_save(_s)
+            _tc = _tc_state()
+            _tc["xp"] = int(_tc["xp"]) + _xp
+            _tc_save(_tc)
+            st.toast(f"Paper P&L ${_pnl:+,.0f} · +{_xp} XP for "
+                     f"discipline", icon="📝")
+    _p = _s["paper"]
+    if _p:
+        _net = sum(float(e.get("pnl") or 0) for e in _p)
+        _wins = sum(1 for e in _p if float(e.get("pnl") or 0) > 0)
+        st.markdown(esc(f"**Paper record:** {len(_p)} trades · "
+                        f"{_wins}W/{len(_p) - _wins}L · "
+                        f"net ${_net:+,.0f} (practice money)."))
+        for _e in _p[-8:][::-1]:
+            st.markdown(esc(
+                f"- {_e['date']} {_e['sym']} {_e['side']} "
+                f"×{_e['n']} ${_e['entry']:.2f} → "
+                f"${_e['exit']:.2f} · ${_e['pnl']:+,.0f} · "
+                f"+{_e['xp']} XP"))
+
+
+def _pt_board():
+    st.markdown(esc("**🏆 Discipline leaderboard** — ranked by "
+                    "process, not P&L. Saved on this device; "
+                    "add your Desk Chat rivals and chase them."))
+    _tc = _tc_state()
+    _j = _tc["journal"][-14:]
+    _disc = (round(100 * sum(len(e.get("kept", [])) for e in _j)
+                   / max(1, 6 * len(_j))) if _j else 0)
+    _score = int(_tc["xp"]) + _disc * 2 + int(_tc["streak"]) * 25
+    st.markdown(esc(f"**Your discipline score: {_score}** "
+                    f"(XP {int(_tc['xp'])} + discipline "
+                    f"{_disc}%×2 + streak "
+                    f"{int(_tc['streak'])}d×25)."))
+    _s = _pt_state()
+    with st.form("pt_board_form"):
+        _c1, _c2 = st.columns(2)
+        _name = _c1.text_input("Name", key="pt_bd_name")
+        _rival = _c2.number_input("Their score (0 = use mine)",
+                                  min_value=0, value=0, step=10,
+                                  key="pt_bd_score")
+        if st.form_submit_button("🏆 Add to leaderboard"):
+            if _name.strip():
+                _s["board"] = (_s["board"] + [{
+                    "name": _name.strip()[:30],
+                    "score": int(_rival) or _score}])[-30:]
+                _pt_save(_s)
+                st.rerun()
+    _rows = sorted(_s["board"], key=lambda e: -int(e["score"]))
+    if not _rows:
+        st.caption(esc("Empty board — add yourself first, then "
+                       "your rivals as they share scores."))
+        return
+    _medals = ["🥇", "🥈", "🥉"]
+    for _i, _e in enumerate(_rows):
+        _m = _medals[_i] if _i < 3 else f"{_i + 1}."
+        st.markdown(esc(f"{_m} **{_e['name']}** — "
+                        f"{int(_e['score'])} pts"))
+    if st.button("✕ Clear leaderboard", key="pt_bd_clear"):
+        _s["board"] = []
+        _pt_save(_s)
+        st.rerun()
+
+
+def _pro_tools():
+    st.subheader("🛠️ Pro Tools — heatmap, sizing, replay & more")
+    st.caption(esc("Ten tools that make the Desk worth it. "
+                   "Pick one — only that tool loads, so the "
+                   "Desk stays fast."))
+    if not st.session_state.get("_pt_open"):
+        if st.button("🛠️ Open Pro Tools", key="pt_open_btn"):
+            st.session_state["_pt_open"] = True
+            st.rerun()
+        return
+    _pt_css()
+    _tool = st.segmented_control("Tool", _PT_TOOLS,
+                                 default=_PT_TOOLS[0],
+                                 key="pt_tool")
+    if _tool == "🔥 Watchlist":
+        _pt_watchlist()
+    elif _tool == "⏳ Catalysts":
+        _pt_catalysts()
+    elif _tool == "🧮 Position size":
+        _pt_position()
+    elif _tool == "🛡️ Risk meter":
+        _pt_risk()
+    elif _tool == "⏪ Replay":
+        if st.session_state.get("_pt_rp_on"):
+            _pt_replay_body()
+        else:
+            _pt_replay()
+    elif _tool == "🔔 Alerts":
+        _pt_alerts()
+    elif _tool == "🧲 Magnet options":
+        _pt_magnet()
+    elif _tool == "🗓️ Weekly card":
+        _pt_weekly()
+    elif _tool == "📝 Paper trade":
+        _pt_paper()
+    elif _tool == "🏆 Leaderboard":
+        _pt_board()
+    st.caption(esc("Education only — not financial advice. "
+                   "One line, one direction, and patience."))
+
+
 def _education():
     """📚 EDUCATION VIEW (2026-11-12): every piece of
     teaching content on its own tab — the How to Trade card, the
@@ -14685,6 +15370,7 @@ def _education():
     _process_walkthrough()
     _tc_training()
     _backtest_mode()
+    _pro_tools()
     _smax_glossary_popover()
     with st.expander("📖 Plain-English glossary — every term, no jargon"):
         for term, definition in GLOSSARY:
@@ -16036,6 +16722,11 @@ def _live_chart():
                 _dy, _md = _v3_load_daily(SYM, "6mo"); _cdf2 = _v3_chart_df(_dy)
             _tv_ohlc_legend(SYM, _cdf2, _ltf)
             _tv_render_chart(_cdf2, _v3_candle_spec(_cdf2))
+            st.caption(esc(
+                ("Weekly candles, last 2 years · gold line = 20-week average · blue line = 50-week average"
+                 if _ltf == "1W" else
+                 "Daily candles, last 6 months · gold line = 20-day average · blue line = 50-day average")
+                + " · volume bars below · prices on the right · tap any candle for its open, high, low and close."))
             _tv_bottom_pills("tv_live_tf")
         else:
             _tv_ohlc_legend(SYM, cdf, "15m")
@@ -16050,7 +16741,7 @@ def _live_chart():
             SYM: cdf["close"].tolist(), "PDH": [f_pdh] * len(cdf), "PDL": [f_pdl] * len(cdf)},
             index=cdf["time"].tolist())
         st.line_chart(fallback_df, color=["#26A69A", "#D4AF37", "#7FB3FF"], height=320)
-    if _stretch:
+    if _stretch and st.session_state.get("tv_live_tf", "15m") not in ("1D", "1W"):
         st.caption(esc("🧲 The solid purple line is the 15-minute 200 SMA; dashed purple lines are the stretch-zone boundaries (1.0% / 1.5% / 2.5% from the line, SPY-calibrated). The stretch gauge is a location read — where price sits against its average excursion — never a signal."))
     st.caption(esc("◆ A gold diamond over a candle marks a smart-money candle on this timeframe — volume at least 2× its trailing-20 median. \u25bc A blue triangle under a candle marks an absorption print — at least 2\u00d7 volume in a small-range candle: size traded, price went nowhere."))
     _mode = "15m"
