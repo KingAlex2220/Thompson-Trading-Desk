@@ -10187,9 +10187,9 @@ def _tv_mobile_css():
     st.markdown("""<style>
 @media (max-width:640px){
  .block-container{padding:.35rem .3rem 3rem !important;max-width:100% !important}
- [data-testid="stVegaLiteChart"]{width:100% !important;min-height:440px !important;background:linear-gradient(180deg,#171c2b,#10141f) !important;border:1px solid #2A2E39;border-top:none;border-radius:0 0 14px 14px;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(38,166,154,.12),0 0 28px rgba(38,166,154,.10);animation:tvIn .45s ease-out both}
- [data-testid="stVegaLiteChart"] svg{touch-action:pan-y pinch-zoom;-webkit-tap-highlight-color:transparent}
- [data-testid="stSegmentedControl"] button{min-height:52px !important;font-size:17px !important;flex:1 !important;padding:10px 6px !important;transition:transform .15s ease,box-shadow .15s ease,background .15s ease !important} [data-testid="stSegmentedControl"] button:active{transform:scale(.97)} [data-testid="stSegmentedControl"] button[aria-checked="true"]{box-shadow:0 6px 18px rgba(38,166,154,.35)} @keyframes tvIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}} @media (prefers-reduced-motion:reduce){[data-testid="stVegaLiteChart"]{animation:none}}
+ [class*="st-key-tv_chart_wrap_"] [data-testid="stVegaLiteChart"]{width:100% !important;min-height:440px !important;background:linear-gradient(180deg,#171c2b,#10141f) !important;border:1px solid #2A2E39;border-top:none;border-radius:0 0 14px 14px;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(38,166,154,.12),0 0 28px rgba(38,166,154,.10);animation:tvIn .45s ease-out both}
+ [class*="st-key-tv_chart_wrap_"] [data-testid="stVegaLiteChart"] svg{touch-action:pan-y pinch-zoom;-webkit-tap-highlight-color:transparent}
+ [data-testid="stSegmentedControl"] button{min-height:52px !important;font-size:17px !important;flex:1 !important;padding:10px 6px !important;transition:transform .15s ease,box-shadow .15s ease,background .15s ease !important} [data-testid="stSegmentedControl"] button:active{transform:scale(.97)} [data-testid="stSegmentedControl"] button[aria-checked="true"]{box-shadow:0 6px 18px rgba(38,166,154,.35)} @keyframes tvIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}} @media (prefers-reduced-motion:reduce){[class*="st-key-tv_chart_wrap_"] [data-testid="stVegaLiteChart"]{animation:none}}
  [data-testid="stTextInput"] input{min-height:52px !important;font-size:17px !important}
 }
 </style>""",unsafe_allow_html=True)
@@ -10203,7 +10203,10 @@ def _tv_render_chart(df,spec,height=440):
         spec=dict(spec); spec.pop("params",None); spec["width"]="container"; spec["autosize"]={"type":"fit","contains":"padding"}
     except Exception:
         pass
-    with st.container(height=height+8,border=False):
+    _tv_n = int(st.session_state.get("_tv_chart_n", 0)) + 1
+    st.session_state["_tv_chart_n"] = _tv_n
+    with st.container(height=height+8,border=False,
+                      key=f"tv_chart_wrap_{_tv_n}"):
         st.vega_lite_chart(df,spec,width="stretch",height=height,theme=None)
 
 
@@ -14889,6 +14892,231 @@ def _pt_css():
 
 
 
+def _render_no_brainer(sym, spot, up, line, pdh, pdl, rows=None,
+                       expiry=None, dte=None, prem_fallback=None,
+                       label_fallback=None, is_crypto=False):
+    """Beginner No-Brainer card for ANY ticker (Alexander, 2027-01-01).
+
+    SPY: governing weekly line 729.10, judged by last completed
+    WEEKLY close (a poke never flips the side). Any other ticker:
+    the desk governing line for that ticker (yesterday PDH/PDL
+    midpoint), price vs that line. What-to-buy is the safest
+    affordable contract from THAT ticker's own chain rows (strike
+    near price, tight spread, real open interest, ~30 days out);
+    no invented premiums. VIX = context only; crypto/forex =
+    paper-trade direction only. Never raises.
+    """
+    try:
+        spot = float(spot); line = float(line)
+        pdh = float(pdh); pdl = float(pdl)
+    except Exception:
+        return
+    if spot <= 0 or line <= 0:
+        return
+    try:
+        label = {"^VIX": "VIX", "BTC-USD": "BTC"}.get(sym, sym)
+        if label.endswith("=X"):
+            label = label[:-2]
+        dec = 4 if spot < 10 else 2
+        side = "CALLS" if up else "PUTS"
+        other = "PUTS" if up else "CALLS"
+        budget = float(st.session_state.get("budget_usd", 250) or 250)
+        is_spy = (sym == "SPY")
+        wtxt = ""; conflict = False
+        if is_spy:
+            try:
+                wcl, wform = load_weekly_closes(sym, False)
+                done = wcl[:-1] if (wform and len(wcl) > 1) else wcl
+                if done:
+                    lw = float(done[-1]); wup = lw > line
+                    conflict = (wup != bool(up))
+                    wtxt = (f"Last WEEKLY close {lw:.2f} is "
+                            f"{'above' if wup else 'below'} {line:.2f}, so "
+                            f"the weekly line points {'UP' if wup else 'DOWN'}.")
+            except Exception:
+                pass
+            line_txt = f"{label} governing weekly line: <b>{line:,.{dec}f}</b>."
+        else:
+            line_txt = (f"{label} line (midpoint of yesterday's range, "
+                        f"{pdl:,.{dec}f}–{pdh:,.{dec}f}): "
+                        f"<b>{line:,.{dec}f}</b>.")
+        def _pick(cap):
+            cands = []
+            for r in (rows or []):
+                try:
+                    ask = float(r.get("Ask") or 0); bid = float(r.get("Bid") or 0)
+                    stk = float(r.get("Strike") or 0)
+                    oi = int(r.get("Open Int") or 0)
+                    vol = int(r.get("Volume") or 0)
+                except Exception:
+                    continue
+                if ask <= 0 or ask * 100 > cap or stk <= 0:
+                    continue
+                if not is_spy and abs(stk - spot) > 0.10 * spot:
+                    continue
+                spread = (ask - bid) if bid > 0 else 9.99
+                dist = (abs(stk - spot) * 2.0 if is_spy
+                        else abs(stk - spot) / max(spot, 1.0) * 100.0)
+                score = (dist + spread * 25.0
+                         - min(oi, 20000) / 4000.0
+                         - min(vol, 5000) / 5000.0)
+                cands.append((score, r))
+            return min(cands, key=lambda x: x[0])[1] if cands else None
+        def _stk_txt(v):
+            v = float(v)
+            return f"{v:g}"
+        exp_txt = ""
+        if expiry is not None:
+            try:
+                exp_txt = (f" Expiry {expiry.strftime('%b %-d')}"
+                           + (f" ({int(dte)} days)" if dte else "")
+                           + " gives the move time; strike near price, "
+                             "tight spread, real open interest — not a "
+                             "cheap lottery ticket.")
+            except Exception:
+                exp_txt = ""
+        tiers_html = ""
+        if sym in ("^VIX", "VIX"):
+            buy = ("<b>Don't buy VIX options as a beginner.</b> VIX is "
+                   "the fear gauge — context only. Rising VIX usually "
+                   "pressures SPY; trade the SPY line instead.")
+        elif is_crypto or sym.endswith("=X") or sym.endswith("-USD"):
+            buy = (f"<b>Paper-trade {label} {side.lower()} direction "
+                   f"only</b> — no beginner options contract here. Use "
+                   f"the chart paper Buy/Sell to practice the line.")
+        else:
+            best = _pick(budget)
+            if best is not None:
+                ask = float(best["Ask"])
+                exp_lbl = (expiry.strftime('%b %-d').upper() + " "
+                           if expiry is not None else "")
+                buy = (f"BUY 1 × {label} {exp_lbl}"
+                       f"{_stk_txt(best['Strike'])}{'C' if up else 'P'} "
+                       f"— about &#36;{ask:.2f} each "
+                       f"(&#36;{ask*100:,.0f} total, delayed ask). "
+                       f"That payment is the most you can lose. "
+                       f"Start with ONE.")
+            elif rows:
+                near = min(rows, key=lambda r: abs(float(r["Strike"]) - spot))
+                buy = (f"Safest near-price pick {label} "
+                       f"{_stk_txt(near['Strike'])}{'C' if up else 'P'} is "
+                       f"about &#36;{float(near['Ask'])*100:,.0f} for 1 — "
+                       f"over your &#36;{budget:,.0f} budget. NO TRADE is "
+                       f"the safe move. Never stretch the budget to "
+                       f"force it.")
+            elif prem_fallback:
+                buy = (f"Safest pick {label_fallback} is about "
+                       f"&#36;{float(prem_fallback)*100:,.0f} for 1 — "
+                       f"over your &#36;{budget:,.0f} budget. NO TRADE is "
+                       f"the safe move. Never stretch the budget to "
+                       f"force it.")
+            else:
+                buy = (f"No listed {label} options prices available right "
+                       f"now — paper-trade the {side.lower()} direction "
+                       f"only. No price, no trade.")
+            tiers = []
+            for cap in (100, 250, 500, 1000):
+                r = _pick(cap)
+                if r is None:
+                    tiers.append(f"<div class='nb-tier'><b>&#36;{cap}</b>"
+                                 f"<span>skip — nothing safe fits</span></div>")
+                else:
+                    tiers.append(
+                        f"<div class='nb-tier'><b>&#36;{cap}</b><span>1 × "
+                        f"{_stk_txt(r['Strike'])}{'C' if up else 'P'} · "
+                        f"&#36;{float(r['Ask'])*100:,.0f}</span></div>")
+            tiers_html = "".join(tiers)
+        trig_lvl = pdh if up else pdl
+        dir_word = "above" if up else "below"
+        wait = ("⚠️ WAIT — price poked across the line but the WEEKLY "
+                "close has not confirmed. Beginners do not trade the "
+                "poke. Wait for the weekly close."
+                if conflict else
+                f"✅ Side is clear: {side} only. Still wait for the "
+                f"trigger below — clear side does not mean buy this second.")
+        wrong = (f"a weekly close back {'below' if up else 'above'} "
+                 f"{line:,.{dec}f} flips the line — the whole side changes."
+                 if is_spy else
+                 f"price closes back across the line {line:,.{dec}f} — "
+                 f"the side changes, get out.")
+        st.markdown(
+            "<style>@keyframes nbpop{from{opacity:0;transform:translateY(10px) scale(.985)}"
+            "to{opacity:1;transform:none}}@keyframes nbglow{0%,100%{box-shadow:0 0 0 rgba(34,211,238,0)}"
+            "50%{box-shadow:0 0 22px rgba(34,211,238,.35)}}"
+            ".nb-card{animation:nbpop .55s ease both,nbglow 2.6s ease-in-out 2;border-radius:18px;"
+            "padding:16px;margin:8px 0;background:linear-gradient(160deg,#0b1226,#13203f);"
+            "border:2px solid " + ("#22c55e" if up else "#ef4444") + ";color:#fff}"
+            ".nb-big{font-size:1.55rem;font-weight:950;line-height:1.15}"
+            ".nb-row{margin-top:10px;font-size:1.02rem;line-height:1.45}"
+            ".nb-tier{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;margin-top:6px;"
+            "border-radius:10px;background:rgba(255,255,255,.07)}"
+            "@media(prefers-reduced-motion:reduce){.nb-card{animation:none}}</style>"
+            "<div class='nb-card'>"
+            f"<div style='font-weight:900;letter-spacing:.04em'>🌱 BEGINNER NO-BRAINER · {label}</div>"
+            f"<div class='nb-big'>{'🟢🐂 LINE UP — BUY CALLS ONLY' if up else '🔴🐻 LINE DOWN — BUY PUTS ONLY'}</div>"
+            f"<div class='nb-row'><b>1. The line of least resistance</b> is the market's easiest direction — "
+            f"like swimming with the current, not against it. {line_txt} "
+            f"Price is <b>{spot:,.{dec}f}</b>. {wtxt}</div>"
+            f"<div class='nb-row'><b>2. Your side:</b> {side} only. "
+            f"{'Calls gain when price rises.' if up else 'Puts gain when price falls.'} "
+            f"Do NOT buy {other} while the line points this way.</div>"
+            f"<div class='nb-row'><b>3. What to buy (safest affordable):</b> {buy}{exp_txt}</div>"
+            + tiers_html
+            + f"<div class='nb-row'><b>4. When:</b> Money Candle trigger — Candle 1 closes {dir_word} "
+            f"<b>{trig_lvl:,.{dec}f}</b> ({'yesterday high' if up else 'yesterday low'}), "
+            f"Candle 2 holds {dir_word} it, enter at Candle 3 open. Best 9:45–11:30 AM ET. "
+            f"No trigger = no trade.</div>"
+            f"<div class='nb-row'><b>5. You're wrong if:</b> a 15-minute candle closes back "
+            f"{'below' if up else 'above'} {trig_lvl:,.{dec}f} — get out. {wrong}</div>"
+            f"<div class='nb-row'><b>{wait}</b></div>"
+            "<div class='nb-row' style='opacity:.85'>Education only, not financial advice. "
+            "Options can go to zero. Paper-trade it first if you're new.</div></div>",
+            unsafe_allow_html=True)
+    except Exception:
+        pass
+
+
+def _nb_generic_rows(sym, spot, up):
+    """That ticker's own Yahoo chain rows for the No-Brainer card:
+    (rows, expiry_date, dte) with the same expiry rule as the
+    generic liquidity pick (first expiry 21+ days out), OTM side
+    only, ask > 0. ([], None, None) when no chain — never invents.
+    Reuses the session-memoised _v3_load_options, so the pick below
+    re-reads the same fetch, no extra network cost."""
+    try:
+        chain = _v3_load_options(sym)
+        exps = (chain or {}).get("expirationDates") or []
+        if not exps:
+            return [], None, None
+        today_ts = datetime(eval_date.year, eval_date.month,
+                            eval_date.day, tzinfo=UTC).timestamp()
+        exp_ts = next((e for e in exps if (e - today_ts) / 86400 >= 21),
+                      exps[-1])
+        chain = _v3_load_options(sym, int(exp_ts)) or chain
+        opts = ((chain or {}).get("options") or [{}])[0]
+        legs = opts.get("calls" if up else "puts") or []
+        rows = []
+        for leg in legs:
+            try:
+                ask = float(leg.get("ask") or 0)
+                strike = float(leg.get("strike"))
+            except (TypeError, ValueError):
+                continue
+            if ask <= 0:
+                continue
+            otm = (strike - spot) if up else (spot - strike)
+            if otm < 0:
+                continue
+            rows.append({"Strike": strike, "Ask": ask,
+                         "Bid": float(leg.get("bid") or 0),
+                         "Open Int": int(leg.get("openInterest") or 0),
+                         "Volume": int(leg.get("volume") or 0)})
+        exp_d = datetime.fromtimestamp(int(exp_ts), UTC).date()
+        return rows, exp_d, max((exp_d - eval_date).days, 1)
+    except Exception:
+        return [], None, None
+
+
 @st.dialog("🧭 Line of least resistance")
 def _hm_line_card(sym, price, pct):
     """Tap-a-tile popup (Alexander, 2027-01-01): line, side, safest buy.
@@ -16751,110 +16979,15 @@ tick(); setInterval(tick, 1000);
         _pk = _lg_compute_pick(_spot)
         _plan = _pk["plan"]
 
-        # ---- BEGINNER NO-BRAINER (Alexander, 2027-01-01) ----
-        try:
-            _nb_up = bool(_pk["up"]); _nb_side = "CALLS" if _nb_up else "PUTS"
-            _nb_other = "PUTS" if _nb_up else "CALLS"
-            _nb_line = float(_pk["kill"]); _nb_budget = float(st.session_state.get("budget_usd", 250) or 250)
-            _nb_wtxt = ""; _nb_conflict = False
-            if IS_SPY:
-                try:
-                    _wcl, _wform = load_weekly_closes(SYM, IS_CRYPTO)
-                    _done = _wcl[:-1] if (_wform and len(_wcl) > 1) else _wcl
-                    if _done:
-                        _lw = float(_done[-1]); _wup = _lw > _nb_line
-                        _nb_conflict = (_wup != _nb_up)
-                        _nb_wtxt = (f"Last WEEKLY close {_lw:.2f} is {'above' if _wup else 'below'} "
-                                    f"{_nb_line:.2f}, so the weekly line points {'UP' if _wup else 'DOWN'}.")
-                except Exception:
-                    pass
-            def _nb_pick(_cap):
-                _cands = []
-                for _r in (_pk.get("win_rows") or []):
-                    try:
-                        _ask = float(_r.get("Ask") or 0); _bid = float(_r.get("Bid") or 0)
-                        _stk = float(_r.get("Strike") or 0); _oi = int(_r.get("Open Int") or 0)
-                        _vol = int(_r.get("Volume") or 0)
-                    except Exception:
-                        continue
-                    if _ask <= 0 or _ask * 100 > _cap or _stk <= 0:
-                        continue
-                    _spread = (_ask - _bid) if _bid > 0 else 9.99
-                    # Safest beginner shape: strike near price (not a lottery
-                    # ticket), tight spread, real open interest, ~30 days out.
-                    _score = (abs(_stk - _spot) * 2.0 + _spread * 25.0
-                              - min(_oi, 20000) / 4000.0 - min(_vol, 5000) / 5000.0)
-                    _cands.append((_score, _r))
-                return min(_cands, key=lambda x: x[0])[1] if _cands else None
-            _nb_best = _nb_pick(_nb_budget)
-            if _nb_best is not None:
-                _nb_ask = float(_nb_best["Ask"]); _nb_stk = int(round(float(_nb_best["Strike"])))
-                _nb_label = f"{SYM} {_pk['expiry'].strftime('%b %-d').upper()} {_nb_stk}{'C' if _nb_up else 'P'}"
-                _nb_buy = (f"BUY 1 × {_nb_label} — about &#36;{_nb_ask:.2f} each "
-                           f"(&#36;{_nb_ask*100:,.0f} total, delayed ask). "
-                           f"That payment is the most you can lose. Start with ONE.")
-            elif _pk.get("prem"):
-                _nb_buy = (f"Safest pick {_pk['label']} is about &#36;{float(_pk['prem'])*100:,.0f} for 1 — "
-                           f"over your &#36;{_nb_budget:,.0f} budget. NO TRADE is the safe move. "
-                           f"Never stretch the budget to force it.")
-            else:
-                _nb_buy = "Contract prices are loading — wait for the pick below. No price, no trade."
-            _nb_tiers = []
-            for _cap in (100, 250, 500, 1000):
-                _r = _nb_pick(_cap)
-                if _r is None:
-                    _nb_tiers.append(f"<div class='nb-tier'><b>&#36;{_cap}</b><span>skip — nothing safe fits</span></div>")
-                else:
-                    _a = float(_r["Ask"]); _s = int(round(float(_r["Strike"])))
-                    _nb_tiers.append(
-                        f"<div class='nb-tier'><b>&#36;{_cap}</b><span>1 × {_s}{'C' if _nb_up else 'P'} "
-                        f"· &#36;{_a*100:,.0f}</span></div>")
-            _nb_trig_lvl = PDH if _nb_up else PDL
-            _nb_dir_word = "above" if _nb_up else "below"
-            _nb_wait = ("⚠️ WAIT — price poked across the line but the WEEKLY close has not confirmed. "
-                        "Beginners do not trade the poke. Wait for the weekly close."
-                        if _nb_conflict else
-                        f"✅ Side is clear: {_nb_side} only. Still wait for the trigger below — "
-                        f"clear side does not mean buy this second.")
-            st.markdown(
-                "<style>@keyframes nbpop{from{opacity:0;transform:translateY(10px) scale(.985)}"
-                "to{opacity:1;transform:none}}@keyframes nbglow{0%,100%{box-shadow:0 0 0 rgba(34,211,238,0)}"
-                "50%{box-shadow:0 0 22px rgba(34,211,238,.35)}}"
-                ".nb-card{animation:nbpop .55s ease both,nbglow 2.6s ease-in-out 2;border-radius:18px;"
-                "padding:16px;margin:8px 0;background:linear-gradient(160deg,#0b1226,#13203f);"
-                "border:2px solid " + ("#22c55e" if _nb_up else "#ef4444") + ";color:#fff}"
-                ".nb-big{font-size:1.55rem;font-weight:950;line-height:1.15}"
-                ".nb-row{margin-top:10px;font-size:1.02rem;line-height:1.45}"
-                ".nb-tier{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;margin-top:6px;"
-                "border-radius:10px;background:rgba(255,255,255,.07)}"
-                "@media(prefers-reduced-motion:reduce){.nb-card{animation:none}}</style>"
-                "<div class='nb-card'>"
-                "<div style='font-weight:900;letter-spacing:.04em'>🌱 BEGINNER NO-BRAINER</div>"
-                f"<div class='nb-big'>{'🟢🐂 LINE UP — BUY CALLS ONLY' if _nb_up else '🔴🐻 LINE DOWN — BUY PUTS ONLY'}</div>"
-                f"<div class='nb-row'><b>1. The line of least resistance</b> is the market's easiest direction — "
-                f"like swimming with the current, not against it. {SYM} line: <b>{_nb_line:.2f}</b>. "
-                f"Price is <b>{_spot:.2f}</b>. {_nb_wtxt}</div>"
-                f"<div class='nb-row'><b>2. Your side:</b> {_nb_side} only. "
-                f"{'Calls gain when price rises.' if _nb_up else 'Puts gain when price falls.'} "
-                f"Do NOT buy {_nb_other} while the line points this way.</div>"
-                f"<div class='nb-row'><b>3. What to buy (safest affordable):</b> {_nb_buy} "
-                f"Expiry {_pk['expiry'].strftime('%b %-d')} ({_pk['dte']} days) gives the move time; "
-                f"strike near price, tight spread, real open interest — not a cheap lottery ticket.</div>"
-                + "".join(_nb_tiers)
-                + f"<div class='nb-row'><b>4. When:</b> Money Candle trigger — Candle 1 closes {_nb_dir_word} "
-                f"<b>{_nb_trig_lvl:.2f}</b> ({'yesterday high' if _nb_up else 'yesterday low'}), "
-                f"Candle 2 holds {_nb_dir_word} it, enter at Candle 3 open. Best 9:45–11:30 AM ET. "
-                f"No trigger = no trade.</div>"
-                f"<div class='nb-row'><b>5. You're wrong if:</b> a 15-minute candle closes back "
-                f"{'below' if _nb_up else 'above'} {_nb_trig_lvl:.2f} — get out. "
-                f"A weekly close back {'below' if _nb_up else 'above'} {_nb_line:.2f} flips the line — "
-                f"the whole side changes.</div>"
-                f"<div class='nb-row'><b>{_nb_wait}</b></div>"
-                "<div class='nb-row' style='opacity:.85'>Education only, not financial advice. "
-                "Options can go to zero. Paper-trade it first if you're new.</div></div>",
-                unsafe_allow_html=True)
-        except Exception:
-            pass
+        # ---- BEGINNER NO-BRAINER (Alexander, 2027-01-01; all
+        # tickers 2027-01-01 evening): shared renderer, SPY
+        # weekly line 729.10 + delayed-chain safest pick.
+        _render_no_brainer(SYM, _spot, _pk["up"], _pk["kill"],
+                           PDH, PDL, rows=_pk.get("win_rows"),
+                           expiry=_pk["expiry"], dte=_pk["dte"],
+                           prem_fallback=_pk.get("prem"),
+                           label_fallback=_pk["label"],
+                           is_crypto=IS_CRYPTO)
         # ---- THE 5 STEPS, child-simple (Alexander, 2026-12-17) ----
         try:
             _up5 = _pk["up"]; _kill5 = _pk["kill"]
@@ -17154,6 +17287,16 @@ tick(); setInterval(tick, 1000);
             # 2026-12-15): it decides direction; phase is advisory.
             _gov_g = (PDH + PDL) / 2.0
             _up_g = _spot_g > _gov_g
+            # Beginner No-Brainer for ANY ticker (Alexander,
+            # 2027-01-01): same card as SPY, this ticker's own
+            # line + Yahoo chain safest pick; VIX/crypto/forex
+            # get context/paper wording inside the renderer.
+            _nb_rows, _nb_exp, _nb_dte = _nb_generic_rows(
+                SYM, _spot_g, _up_g)
+            _render_no_brainer(SYM, _spot_g, _up_g, _gov_g,
+                               PDH, PDL, rows=_nb_rows,
+                               expiry=_nb_exp, dte=_nb_dte,
+                               is_crypto=IS_CRYPTO)
             _BEAR_B64 = "UklGRtoPAABXRUJQVlA4IM4PAADQTACdASoAAQABPm02l0gkIyIhJbPp0IANiU3cLeQeC2et63f5H8w/yj+dux/3b8Qfk3z4JwuzH+590vxC9XPmAfrD/w/7p1svML+yX7Xe8H/u/WB/dfUF/pf+d6y70DP3V9Nv93fhQ/r//J/bL2ov/vrFvpbtG6LsK+fknf7H+AE7Hox+f5NE+xGGg8V4E9QrdRiZqaBxxNraVVWeAm1tKqrPATa2Yy6JvFl2sabdvk//lVVnfn5MlHlOJWsRRs1yTJ9QUlp1kKiRJCie+eCia2oGz6rZbGgpqkvHdudeLy0LBWU63j+GXr1QvqIL07D7IbHfWYp9Bs05euIxKedP9PkNdwa++MEMFXoceBrPdPbxWpGsBd421iNVOAcCbUDqNRwPjW3ZDyqeLe8nUZgzhisQjcr9jSVcpLmvvNfGtMw4OzeV1ez76LIEDwxorh3SM2Q4tIyAzJU01r/YRGiAXP+SfusC6fPtNrNXmIhHzU950S2u3MYjMct4ljvWTXm0JNOVlgOyB7hcXu0F2xTEXw492RLyJQ8luIJvOGGiF+v2QVbfiGwZPBhl74HLFsCF/tf3ZhRD6Dc+fy9Zf9XMYwEb2goAI5ZQ7Bkjji1oDnIQ9+LKXSjhgeIY7hQ4vlYdc2pCDPMMGj0A8/GUVsvBIy8466Ex4mhekgHZvv5tHQtV5p3sYeor1top2KDXB80AVrpcOHddbTIM+fxFJFX7iY9H6JoiEalew9wmm5UBjvwM8BN9GB8gmpRVEcAuY7wFjySUQjt3FiWmpLHs54CbWzLrj8woULc3jibW0qquepaBxxDJYi1C3GUqrD6mAAD+/pZRwJCGxT4AXNcUAAFMnONb9mNwIrqTBGTNtcl8VlSlf85aAfw6h0s4peftH8iMxLZ40bZ334RJRHP6D0PFc25QAllvSN0IdYJXB6fWOD6ALLGqEoK03hda9hMx/Xt1EvtQx5/2n+6+EWQgORlD0hYZNAdIpdFzSIUNcieJKtQx6W00LZgx/hXS0+f952SEssaBdmhYvkCt0q0Pm3GXWt0DHePlXFu78XopqjPephiA56xW1de2JxoMdn4vIiS6bP1mXaDaIHINyho0af92w/WiNZZRE7SRBG6vqU3MdfuXDZVg1LkNWw7KIHMZ0UDhbPK5XbuEfssPPVmyMXauUHi1K0P3+VdQTkuaonj8C7vIWQPsE649cJPooKKOQaSGUNmgBANxDR17hi+MX5gRdxA/O3Eaf/yoe1yHbdjrcBGBsiidiROaFFBTVp3kfFDemVPKJnbqg5eaEq4JQe6rgzxKZWGxS3jZ8PuZD+Ty31w/vYQ6fQEFC4V6TdvEiM+WZgDBp2awd1VFsRE/gdyXWzUhMkkW07wQ+BoLXg8wacrvppyW0R/FWX4n+AzI/WZ9UFg5/Q16CrZnkXTQQTsIhdljrX3Id3kretdDRuuF/Eg+vDCx4gx15NQxLrQl9N0QubebsOJaUQnpCDqtyPokIqvdZ3dXf5fygp4a1LA0z0OBJsAWyxnpq751QOleV3wa2Gab9FHFFZM1cUexptR0e84GjzTkqrJ92rSnyS26s4PYvQFkZ4znLBIuuslA2wHP1AsDgpFhm3ueCfDq1CUoxyqcBopOzD/t4FTt/Pe2BSyXc72rqRncQme5cr4QWE9fTUraTg3sh7nRAJGsv2uYfTn+0QBI7cOmcmtc8nVgzzPIVJV2ieIyNfukD+fg0s6WuSbQvAVJOlWO7yBsOt32IaLLIVBz/nOM6/w1oUtqSV++Xbn0Is6oDjIeaWXN9xRQbfPmcCHBqjyL6hU7c8EAtvm0fYlu7QtLi1XOabriocy0/o0eIOdQ9vebc8EzxLb5HeutZFrFv+id7VjtJoZOC8S4qlSJx+kIES3O1RixGphqnRwtRdNS/9ef7RSU7YXZshUoalnisF90buCowE5U7n7PnZ5i6XYjAN50dSQEhFNEhdJvsWP9Bg9UHvj1G1qi3+i7zK0UvgDnd4QnC/STeN4jatqNP2/fKhfSxm3ad3vuXGnR7YccHIQfLWYfwp5Ux8MblAXfIBZH/dXZ3Tmr0eSl3YeVfKP/uh+i1DPTSMr0unUHwLFsBhVtgBMJsT9qEv1NXjQFiF2QIAuCWYGYERMWatxORmhqgbrD++wGLAmkWz24yqimm8RGjt4O2FGodr2oJTuIej2zbOBsnRBJwyhzQcFTi0G4fZOEbDG+bJHbHl7q/Xq7Jnu1iD6wTHmaDl3C54GdjTiE/2OtevafI20K7mcdkz1CFiuigefEilJsBd4vB/ixueLht9SXaCgUZTiIRNsrpgHnTA4NGZUvYRX47Se8jFo5OKOQQojvL8gQKHO4+mQNpP/5gCIoL/eLRTQubG4E6BCpen1zzwxGJ6Y1i+pWrDyoGq90xH8Nvw7ho34MOLNYGeroMrO1yis8nkU2QbsYAZNYfOMDWJ0Rodk5LhtnFv812fe+PPvy16L+Jr4vaKXEDcceo/hM+R9+88OXMd9qCCCm1iYOWPuaBx8OoeNfnjuVj8ic9FTWiScMhdnYq9ie4kUUwucaX8m0c4nwlXR6pSUldN3vauDouFeLGw8TlJ6acVhgoO4+VKUQ+y185dVXb2GNXLJZ+V4aIhN6BnTNTkUCkJFwvc4Cr0BXyZXiFzVPm34ZJ3b4kSi240KNZ8iZlXk9qPXcpufP0K3jRAs4Z0TB4WDl0//6kPNOynBJWKuOscy4/EouSIcQ0yuf4VlhT73clkT1jiDoW6bED4FI82K3TIZ2MJ+Cmje9mUdh+yWyJAO80jky+KJzeTyWXPKRXhCA9lqg9rjKIqmlcftkqLQOQdKqoZ2894QwbwUD1D/yGZvcO3uuFa77bTjiLYG1GTZeQ4b9IdvANp0Znpg2CHdIPylRGCGi5MR0Q3og3fA6/m9DF2lcbrzeNYkudqcstLEo7sKWEjmQBEbBJO73J8NN+bsj2TSyeJRpAkoHTERb5SbYI7Vq7Ar71h/m9DdKz1ahogsF1hdkcSC5aV9O4FHQdvl5RTDGLBe2cmVJNjfQaNyrYOw7lKytCXctX56tpDkAmEHb8AWJZgbOKkX2iFCHvtmfwWNwTaTo9BPQ1NuJS2timZ3W7Lg/e3dnGi9CuKqEPWRGYCjUrZ64LGJPv96LHkOrSQeW6T1uuwRirPInC/uzIWQJH7Obs5IeaPOD3F+oiS4IQA1GQhFNaE3rnsWln+96UFUEMv2Lov1ckfMHgl87ZwVOsftnf5N+DqgeeOxHKxIMHsj7vvTIfBshjIZVLaU4loLc/6xONgcP0EDDKggL2/VfLONDA/Kn7qT0Yl7z5E6v/inBFVJXU0uS3ai8IZCslrQKiMGPfcTc21cqFmsCRS2D57d0ZiIfG/yke1pVTiELgdb5W0cbc/P9Z3+DXsmodH4KaeI/6O+5q0FdYaaHK8Ea5a7qkcJ6gOzQxrn25nWjv3r/6qNGrtP9UKo2oDjYfSpm6eAopsFdlYc8uqR/QdSbeC7cmIUtuepMhVnvC3nVwg8nrX7phANrlErGb5McEfTNrEKfCsbeoCjPr1sVHiE/aDReXXJUYx5E5bBkrFc4SaUwCdTgHixPTU/6TcyoFf2Bb8PVULC2lDjq4NhmL+lkdpkVMWJWwhkiREkYVHtUhpjd+WBS3JEDxMSOCrjBd9nSH8vDneCgxBaKbGnNzgwf+uvd96c5axmGG1CqHJJlnyPFCT3yBRaflNHY/OYlO/EwUWfKSzYBOeI8eQFlAg85jyCy/nl3QOL7/2TqmWC+gGSnsx82nTVfj/VRq/KudjZ8wZDfLPb+DYRy+BDIeLqeD2E15xqhpGLEsYcjo2w0TqRqIMj9TH4GD3gy0HDuoVXoMvoYxdx7M8LZVgm8UAcOOEIsFysztFuIHM3hS5DiYtnS4qwKMpMaYa6b3V5/6g4CsZ7nO1iX+1PbfN4BUROYMvUVz1JxlcOqn8jP9I9NToRv4TvZk+Z3nX3TyTtFOVZ8xnyZJ7OeuLH+Azu/Uc4dqpCmN8u5v0Cwy8uN4SYYLnPnzWYR09NHyZFjB/3pVqHj8m09+7bZyBRFD8CE/I5PKqDuhex8vRGL5b28y+zxrvoaNwzbMdSk4K/ZCU9dlultjdcbea1mkAW3OMyLboLM8H/g3Z+GOk2E2b1kQus07m0yDxqR/SaG0pwes5y0xwtc8ZwRL46vI2lTq+VGSWJOd0cKDuq2ji7mmqUL10GYfn3Xh2DND4+o1PMahbSM+EgwwO7vH5CHNg5HqHTVjHwYu7Crua/9NVSvEaARvTMhjR7FIsswa5K+H8DJm0WuVqueDmoVa8UkPUlLAAZasRURUwKAUP4HL96r1OOBAtqRps41nsprvhH58G7JmpK4gqFXE1gy57eN2bobuKh927bS223oivp1z76va0vfiLdiJ5HtEFxYLZKbmKoL0JvQJwBNDMTeIbR9OL4ZQ+5AW6ome7P4l0ScNT5UHwyNzrDzTE/LQXO1ovtf/c6ltbyv6gpRyx33gj8ti95rKsxPBjFaw/t/dV/3so/YTmGM4/MSe9GbklGmKa9Pt9zl1fwHZU076esATZYHrUC/cexqtnSH5uyok9ftrAela2Lyco2gSfcTrv8j1+WcXbYwvTmbgL8IIHn9/Li/LIh67jBfgIs1GGY5aiVKWmjtJh4Ww/aq0FnysY/muapQJAvSyzKo4fgwPbtfe/TQNvL/7/DftJxXrrf9dLhuvi+VGTyOm7+8AAraJY661ATYdaD8zEBoZHEkCdVElxQfmM/OU2kES/kmv0kQxTxhinKzKJPgmNeJtqrMelHW7cGjewyJo5KigeA5ybkEc9RMp95YKtaR7H9RLnnaZCs16J6Bu7NSIHRqOjnFzVUQ+Ab6nclJx3PVCip9noSys5NqtL3jqu4tkm/9Y3GjNefMNRwdHfYhu/SBXv0qcDoi0X42zLX9kHMGsQlzPEG1eNPCsSPgNhaXOiEKLlZKkZjti/5rJhNy0H/51zodbMTkEPDBLHZOnyhr6h+yFXAKplJnjHCBVunNjlzMfMN+Xf6v+lALIHEV/6rf/L+fkqcMe6ZwFxM/bFi/8+5WS/LOmayAW9ZW86UnQn7J1Ee7p+W53lHqNiZdWSbk/ZWkZTy/ty9awTJcjKN7Qt2AvjFF1J9qxxF66J3PFMCOooOTnXFnvDZBATYmD6AHv+IWZCVuLsfdTOWbx59u5PMt477vyT54sNk2X9Zv1/GRrrn8zrdZnNd9WGETn8t+RLjbSg92ZaY8fquvSzj0wUfoqgOI2xXmE4GFxN/om29Y/n10X2AKyw0b18syCgMa3V67vcP3lHtEVQTk+AAAD4faN6nj9//Jq6wr04qhkyR5th1ePfbYUpFvCp7UBN3lreLNJN6SAAAAGJAT6AAAAA=="
             _BULL_B64 = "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"
             # MOMENTUM METER (Alfa v3.18, ported 2026-12-12 at
