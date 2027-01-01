@@ -16083,6 +16083,111 @@ tick(); setInterval(tick, 1000);
             pass
         _pk = _lg_compute_pick(_spot)
         _plan = _pk["plan"]
+
+        # ---- BEGINNER NO-BRAINER (Alexander, 2027-01-01) ----
+        try:
+            _nb_up = bool(_pk["up"]); _nb_side = "CALLS" if _nb_up else "PUTS"
+            _nb_other = "PUTS" if _nb_up else "CALLS"
+            _nb_line = float(_pk["kill"]); _nb_budget = float(st.session_state.get("budget_usd", 250) or 250)
+            _nb_wtxt = ""; _nb_conflict = False
+            if IS_SPY:
+                try:
+                    _wcl, _wform = load_weekly_closes(SYM, IS_CRYPTO)
+                    _done = _wcl[:-1] if (_wform and len(_wcl) > 1) else _wcl
+                    if _done:
+                        _lw = float(_done[-1]); _wup = _lw > _nb_line
+                        _nb_conflict = (_wup != _nb_up)
+                        _nb_wtxt = (f"Last WEEKLY close {_lw:.2f} is {'above' if _wup else 'below'} "
+                                    f"{_nb_line:.2f}, so the weekly line points {'UP' if _wup else 'DOWN'}.")
+                except Exception:
+                    pass
+            def _nb_pick(_cap):
+                _cands = []
+                for _r in (_pk.get("win_rows") or []):
+                    try:
+                        _ask = float(_r.get("Ask") or 0); _bid = float(_r.get("Bid") or 0)
+                        _stk = float(_r.get("Strike") or 0); _oi = int(_r.get("Open Int") or 0)
+                        _vol = int(_r.get("Volume") or 0)
+                    except Exception:
+                        continue
+                    if _ask <= 0 or _ask * 100 > _cap or _stk <= 0:
+                        continue
+                    _spread = (_ask - _bid) if _bid > 0 else 9.99
+                    # Safest beginner shape: strike near price (not a lottery
+                    # ticket), tight spread, real open interest, ~30 days out.
+                    _score = (abs(_stk - _spot) * 2.0 + _spread * 25.0
+                              - min(_oi, 20000) / 4000.0 - min(_vol, 5000) / 5000.0)
+                    _cands.append((_score, _r))
+                return min(_cands, key=lambda x: x[0])[1] if _cands else None
+            _nb_best = _nb_pick(_nb_budget)
+            if _nb_best is not None:
+                _nb_ask = float(_nb_best["Ask"]); _nb_stk = int(round(float(_nb_best["Strike"])))
+                _nb_label = f"{SYM} {_pk['expiry'].strftime('%b %-d').upper()} {_nb_stk}{'C' if _nb_up else 'P'}"
+                _nb_buy = (f"BUY 1 × {_nb_label} — about &#36;{_nb_ask:.2f} each "
+                           f"(&#36;{_nb_ask*100:,.0f} total, delayed ask). "
+                           f"That payment is the most you can lose. Start with ONE.")
+            elif _pk.get("prem"):
+                _nb_buy = (f"Safest pick {_pk['label']} is about &#36;{float(_pk['prem'])*100:,.0f} for 1 — "
+                           f"over your &#36;{_nb_budget:,.0f} budget. NO TRADE is the safe move. "
+                           f"Never stretch the budget to force it.")
+            else:
+                _nb_buy = "Contract prices are loading — wait for the pick below. No price, no trade."
+            _nb_tiers = []
+            for _cap in (100, 250, 500, 1000):
+                _r = _nb_pick(_cap)
+                if _r is None:
+                    _nb_tiers.append(f"<div class='nb-tier'><b>&#36;{_cap}</b><span>skip — nothing safe fits</span></div>")
+                else:
+                    _a = float(_r["Ask"]); _s = int(round(float(_r["Strike"])))
+                    _nb_tiers.append(
+                        f"<div class='nb-tier'><b>&#36;{_cap}</b><span>1 × {_s}{'C' if _nb_up else 'P'} "
+                        f"· &#36;{_a*100:,.0f}</span></div>")
+            _nb_trig_lvl = PDH if _nb_up else PDL
+            _nb_dir_word = "above" if _nb_up else "below"
+            _nb_wait = ("⚠️ WAIT — price poked across the line but the WEEKLY close has not confirmed. "
+                        "Beginners do not trade the poke. Wait for the weekly close."
+                        if _nb_conflict else
+                        f"✅ Side is clear: {_nb_side} only. Still wait for the trigger below — "
+                        f"clear side does not mean buy this second.")
+            st.markdown(
+                "<style>@keyframes nbpop{from{opacity:0;transform:translateY(10px) scale(.985)}"
+                "to{opacity:1;transform:none}}@keyframes nbglow{0%,100%{box-shadow:0 0 0 rgba(34,211,238,0)}"
+                "50%{box-shadow:0 0 22px rgba(34,211,238,.35)}}"
+                ".nb-card{animation:nbpop .55s ease both,nbglow 2.6s ease-in-out 2;border-radius:18px;"
+                "padding:16px;margin:8px 0;background:linear-gradient(160deg,#0b1226,#13203f);"
+                "border:2px solid " + ("#22c55e" if _nb_up else "#ef4444") + ";color:#fff}"
+                ".nb-big{font-size:1.55rem;font-weight:950;line-height:1.15}"
+                ".nb-row{margin-top:10px;font-size:1.02rem;line-height:1.45}"
+                ".nb-tier{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;margin-top:6px;"
+                "border-radius:10px;background:rgba(255,255,255,.07)}"
+                "@media(prefers-reduced-motion:reduce){.nb-card{animation:none}}</style>"
+                "<div class='nb-card'>"
+                "<div style='font-weight:900;letter-spacing:.04em'>🌱 BEGINNER NO-BRAINER</div>"
+                f"<div class='nb-big'>{'🟢🐂 LINE UP — BUY CALLS ONLY' if _nb_up else '🔴🐻 LINE DOWN — BUY PUTS ONLY'}</div>"
+                f"<div class='nb-row'><b>1. The line of least resistance</b> is the market's easiest direction — "
+                f"like swimming with the current, not against it. {SYM} line: <b>{_nb_line:.2f}</b>. "
+                f"Price is <b>{_spot:.2f}</b>. {_nb_wtxt}</div>"
+                f"<div class='nb-row'><b>2. Your side:</b> {_nb_side} only. "
+                f"{'Calls gain when price rises.' if _nb_up else 'Puts gain when price falls.'} "
+                f"Do NOT buy {_nb_other} while the line points this way.</div>"
+                f"<div class='nb-row'><b>3. What to buy (safest affordable):</b> {_nb_buy} "
+                f"Expiry {_pk['expiry'].strftime('%b %-d')} ({_pk['dte']} days) gives the move time; "
+                f"strike near price, tight spread, real open interest — not a cheap lottery ticket.</div>"
+                + "".join(_nb_tiers)
+                + f"<div class='nb-row'><b>4. When:</b> Money Candle trigger — Candle 1 closes {_nb_dir_word} "
+                f"<b>{_nb_trig_lvl:.2f}</b> ({'yesterday high' if _nb_up else 'yesterday low'}), "
+                f"Candle 2 holds {_nb_dir_word} it, enter at Candle 3 open. Best 9:45–11:30 AM ET. "
+                f"No trigger = no trade.</div>"
+                f"<div class='nb-row'><b>5. You're wrong if:</b> a 15-minute candle closes back "
+                f"{'below' if _nb_up else 'above'} {_nb_trig_lvl:.2f} — get out. "
+                f"A weekly close back {'below' if _nb_up else 'above'} {_nb_line:.2f} flips the line — "
+                f"the whole side changes.</div>"
+                f"<div class='nb-row'><b>{_nb_wait}</b></div>"
+                "<div class='nb-row' style='opacity:.85'>Education only, not financial advice. "
+                "Options can go to zero. Paper-trade it first if you're new.</div></div>",
+                unsafe_allow_html=True)
+        except Exception:
+            pass
         # ---- THE 5 STEPS, child-simple (Alexander, 2026-12-17) ----
         try:
             _up5 = _pk["up"]; _kill5 = _pk["kill"]
