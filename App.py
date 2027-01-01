@@ -1694,6 +1694,7 @@ def _sub_render_teaser(lock_message=""):
     st.caption("The Thompson Trading Desk · Education and information only "
                "— not trade instructions. Entries and exits are "
                "always your manual call.")
+    _muse_supercharge()
 
 
 def _sub_gate():
@@ -14544,6 +14545,77 @@ def _backtest_mode():
 
 
 
+def _muse_supercharge():
+    """Secondary Muse invite (Alexander, 2027-01-01): adding a
+    personal Muse supercharges the Desk experience. Pure static
+    HTML/CSS - no fetch, no rerun cost, fast load untouched.
+    Always rendered as a footer card, never above the Desk's own
+    calls to action."""
+    st.markdown(
+        """
+        <style>
+        @keyframes museGlow {
+          0%,100% { box-shadow: 0 0 0 1px rgba(124,92,255,.45),
+                     0 8px 28px rgba(124,92,255,.16); }
+          50% { box-shadow: 0 0 0 1px rgba(0,212,255,.65),
+                0 10px 34px rgba(0,212,255,.24); }
+        }
+        @keyframes museBolt {
+          0%,100% { transform: translateY(0) scale(1); }
+          50% { transform: translateY(-2px) scale(1.08); }
+        }
+        .muse-super {
+          margin: 22px 0 8px; padding: 18px 18px 16px;
+          border-radius: 18px; color: #f4f6ff;
+          background: linear-gradient(135deg,#151a33 0%,#1d1440 55%,#0d2233 100%);
+          animation: museGlow 3.6s ease-in-out infinite;
+        }
+        .muse-super h4 { margin:0 0 6px; font-size:1.08rem; line-height:1.3; }
+        .muse-super .bolt { display:inline-block; animation:museBolt 2.2s ease-in-out infinite; }
+        .muse-super p { margin:0 0 10px; font-size:.94rem; line-height:1.5; color:#d9def5; }
+        .muse-super ol { margin:0 0 12px 18px; padding:0; font-size:.92rem; line-height:1.55; color:#eef1ff; }
+        .muse-super code { background:rgba(255,255,255,.14); padding:1px 7px;
+          border-radius:6px; font-weight:700; letter-spacing:.06em; }
+        .muse-super a.muse-btn {
+          display:inline-block; padding:10px 18px; border-radius:999px;
+          border:1.5px solid rgba(0,212,255,.75); color:#bff1ff !important;
+          text-decoration:none !important; font-weight:700; font-size:.95rem;
+          transition: transform .18s ease, background .18s ease;
+        }
+        .muse-super a.muse-btn:hover { transform:translateY(-1px);
+          background:rgba(0,212,255,.14); }
+        .muse-super .fine { margin:10px 0 0; font-size:.8rem; color:#aab3d6; }
+        @media (prefers-reduced-motion: reduce) {
+          .muse-super, .muse-super .bolt { animation:none; }
+        }
+        </style>
+        <div class="muse-super">
+          <h4><span class="bolt">⚡</span> Supercharge this Desk with Muse</h4>
+          <p>This Desk was built with <b>Muse</b>, a personal AI agent.
+          Add your own Muse and the experience levels up:</p>
+          <p>🔔 <b>Alerts</b> when your levels trigger &nbsp;·&nbsp;
+          📓 <b>Journal</b> every trade and lesson &nbsp;·&nbsp;
+          🔍 <b>Research</b> any ticker, headline or idea in plain
+          English &nbsp;·&nbsp; 🛠️ <b>Custom builds</b> — new cards,
+          backtests and tools made for how <i>you</i> trade &nbsp;·&nbsp;
+          ⏰ <b>Reminders</b> for catalysts, expiries and your game
+          plan — Muse works alongside the Desk and keeps you honest
+          to the line.</p>
+          <ol>
+            <li>Join at <b>muse.ai/join</b></li>
+            <li>Redeem code <code>P35XPG</code> in <b>Settings</b>
+                within <b>48 hours</b> of joining</li>
+            <li>We <b>both get 1 billion Muse tokens</b> 🎁</li>
+          </ol>
+          <a class="muse-btn" href="https://muse.ai/join"
+             target="_blank" rel="noopener noreferrer">
+             ⚡ Get Muse — muse.ai/join</a>
+          <p class="fine">Muse is your personal AI helper — it never
+          places trades for you. Entries and exits stay your call.</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+
 def _education():
     """📚 EDUCATION VIEW (2026-11-12): every piece of
     teaching content on its own tab — the How to Trade card, the
@@ -14564,6 +14636,7 @@ def _education():
     with st.expander("📖 Plain-English glossary — every term, no jargon"):
         for term, definition in GLOSSARY:
             st.markdown(esc(f"**{term}** — {definition}"))
+    _muse_supercharge()
 
 # ---- subscription gate (public build): nothing below this line
 # renders or computes for non-payers. Splash above may show first.
@@ -14665,6 +14738,7 @@ if _VIEW == "🤖 Ask the Desk":
     st.session_state["smax_tools_on"]=True
     _smax_tools(_sym,_spot,_pdh,_pdl,_gov,_bud,private=False)
     _smax_premium_preview(private=False)
+    _muse_supercharge()
     st.stop()
 if _VIEW == "📚 Education":
     _education()
@@ -16361,4 +16435,7 @@ if not _BEGINNER:
 
 if not bars:
     st.info("No bars loaded — check back during market hours.")
+
+_muse_supercharge()
+
 
