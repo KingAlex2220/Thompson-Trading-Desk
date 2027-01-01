@@ -14604,34 +14604,161 @@ def _pt_css():
 
 
 
-def _pt_heatmap_tiles(_syms, _data, _pinned=()):
-    """Animated green/red tiles shared by Pro Tools + main page."""
-    _tiles = []
-    for _i, _s in enumerate(_syms):
-        _got = _data.get(_s)
-        if not _got:
-            continue
-        _price, _pct = _got
+
+@st.dialog("🧭 Line of least resistance")
+def _hm_line_card(sym, price, pct):
+    """Tap-a-tile popup (Alexander, 2027-01-01): line, side, safest buy.
+
+    SPY reads the governing weekly line 729.10. Any other ticker reads
+    its own line: midpoint of last completed week's high/low, judged
+    by the last completed WEEKLY close. Lazy: only runs on tap, uses
+    cached weekly/daily loaders. No invented premiums -- exact ask
+    only when the delayed SPY chain returns one inside budget.
+    """
+    label = {"^VIX": "VIX", "BTC-USD": "BTC"}.get(sym, sym)
+    budget = float(st.session_state.get("budget_usd", 250) or 250)
+    crypto = sym.endswith("-USD")
+    try:
+        closes, forming = load_weekly_closes(sym, crypto)
+        done = closes[:-1] if (forming and len(closes) > 1) else closes
+        last_wc = float(done[-1]) if done else float(price)
+    except Exception:
+        last_wc = float(price)
+    if sym == "SPY":
+        line = 729.10
+        line_txt = "SPY governing weekly line"
+    else:
+        try:
+            highs, lows = load_weekly_ladder(sym, crypto)
+            line = (float(highs[-1]) + float(lows[-1])) / 2.0
+        except Exception:
+            line = last_wc
+        line_txt = "midpoint of last week's high/low (its pivotal range)"
+    up = last_wc > line
+    side, other = ("CALLS", "PUTS") if up else ("PUTS", "CALLS")
+    dec = 4 if price < 10 else 2
+    # Yesterday high/low = Money Candle trigger levels.
+    trig_txt = ""
+    try:
+        hist = load_daily_hist(sym)
+        if len(hist) >= 2:
+            y = hist[-2] if hist[-1]["date"] >= datetime.now(ET).date() else hist[-1]
+            lvl = float(y["high"] if up else y["low"])
+            trig_txt = (f"Candle 1 closes {'above' if up else 'below'} "
+                        f"<b>{lvl:,.{dec}f}</b> (yesterday's "
+                        f"{'high' if up else 'low'}), Candle 2 holds "
+                        f"{'above' if up else 'below'} it, enter at "
+                        f"Candle 3 open. Best 9:45–11:30 AM ET. "
+                        f"No trigger = no trade.")
+    except Exception:
+        pass
+    if sym == "^VIX":
+        buy = ("<b>Don't buy VIX options as a beginner.</b> VIX is the "
+               "fear gauge — context only. Rising VIX usually pressures "
+               "SPY; trade the SPY line instead.")
+    elif crypto or sym.endswith("=X"):
+        buy = (f"<b>Paper-trade {label} {side.lower()} direction only</b> "
+               f"— no beginner options contract here. Use the chart "
+               f"paper Buy/Sell to practice the line.")
+    else:
+        buy = None
+        if sym == "SPY":
+            try:
+                exp = datetime.now(ET).date() + timedelta(days=30)
+                exp += timedelta(days=(4 - exp.weekday()) % 7)
+                rows = load_chain_far(exp.isoformat(),
+                                      "call" if up else "put", float(price))
+                cands = [r for r in rows
+                         if 0 < float(r.get("Ask") or 0) * 100 <= budget]
+                if cands:
+                    r = min(cands, key=lambda r: abs(float(r["Strike"]) - price))
+                    ask = float(r["Ask"]); stk = int(round(float(r["Strike"])))
+                    buy = (f"<b>BUY 1 × SPY {exp.strftime('%b %-d').upper()} "
+                           f"{stk}{'C' if up else 'P'}</b> — about "
+                           f"&#36;{ask:.2f} each (&#36;{ask*100:,.0f} total, "
+                           f"delayed ask, inside your &#36;{budget:,.0f} "
+                           f"budget). That payment is the most you can "
+                           f"lose. Start with ONE.")
+            except Exception:
+                buy = None
+        if buy is None:
+            stk = round(float(price))
+            buy = (f"<b>BUY 1 × {label} {side[:-1]} about 30 days out, "
+                   f"strike near {stk:,}</b> (near price, not a cheap "
+                   f"lottery ticket) — only if 1 contract costs "
+                   f"&#36;{budget:,.0f} or less with a tight spread. "
+                   f"Over budget = NO TRADE is the safe move. "
+                   f"Never stretch the budget.")
+    st.markdown(
+        "<style>@keyframes hmpop{from{opacity:0;transform:translateY(10px) scale(.985)}"
+        "to{opacity:1;transform:none}}.hm-card{animation:hmpop .5s ease both;"
+        "border-radius:18px;padding:16px;background:linear-gradient(160deg,#0b1226,#13203f);"
+        "border:2px solid " + ("#22c55e" if up else "#ef4444") + ";color:#fff}"
+        ".hm-big{font-size:1.5rem;font-weight:950;line-height:1.15}"
+        ".hm-row{margin-top:10px;font-size:1.02rem;line-height:1.45}"
+        "@media(prefers-reduced-motion:reduce){.hm-card{animation:none}}</style>"
+        "<div class='hm-card'>"
+        f"<div style='font-weight:900;letter-spacing:.04em'>🧭 {label} · "
+        f"{price:,.{dec}f} ({pct:+.2f}% vs prior close)</div>"
+        f"<div class='hm-big'>{'🟢🐂 LINE UP — BUY CALLS ONLY' if up else '🔴🐻 LINE DOWN — BUY PUTS ONLY'}</div>"
+        f"<div class='hm-row'><b>1. The line:</b> {line:,.{dec}f} "
+        f"({line_txt}). Last weekly close {last_wc:,.{dec}f} is "
+        f"{'above' if up else 'below'} it, so the easiest direction "
+        f"is {'up' if up else 'down'} — swim with the current.</div>"
+        f"<div class='hm-row'><b>2. Your side:</b> {side} only. "
+        f"{'Calls gain when price rises.' if up else 'Puts gain when price falls.'} "
+        f"Do NOT buy {other} while the line points this way.</div>"
+        f"<div class='hm-row'><b>3. What to buy (safest affordable):</b> {buy}</div>"
+        + (f"<div class='hm-row'><b>4. When:</b> Money Candle trigger — {trig_txt}</div>" if trig_txt else "")
+        + f"<div class='hm-row'><b>You're wrong if:</b> a weekly close "
+        f"crosses back {'below' if up else 'above'} {line:,.{dec}f} — "
+        f"the line flips and the whole side changes.</div>"
+        "<div class='hm-row' style='opacity:.85'>Education only, not "
+        "financial advice. Options can go to zero. Paper-trade first "
+        "if you're new.</div></div>", unsafe_allow_html=True)
+
+
+def _pt_heatmap_tiles(_syms, _data, _pinned=(), _prefix="hm"):
+    """Animated green/red tap tiles shared by Pro Tools + main page.
+
+    Each tile is a real button: tap it and the line-of-least-
+    resistance card pops up for that ticker (Alexander, 2027-01-01).
+    """
+    _shown = [s for s in _syms if _data.get(s)]
+    if not _shown:
+        return False
+    _css = []
+    for _s in _shown:
+        _price, _pct = _data[_s]
         _pct = _pct or 0.0
         _a = min(0.92, 0.28 + abs(_pct) * 0.22)
         _bg = (f"rgba(22,163,74,{_a:.2f})" if _pct > 0 else
                f"rgba(220,38,38,{_a:.2f})" if _pct < 0 else
                "rgba(100,116,139,.55)")
-        _dec = 4 if _price < 10 else 2
-        _label = {"^VIX": "VIX", "BTC-USD": "BTC"}.get(_s, _s)
-        _pin = " 📌" if _s in _pinned else ""
-        _tiles.append(
-            f'<div class="pt-tile" style="background:{_bg};'
-            f'animation-delay:{_i * 45}ms"><b>{_pt_h(_label)}{_pin}</b>'
-            f'<div class="p">{_price:,.{_dec}f}</div>'
-            f'<div class="c">{_pct:+.2f}%</div></div>')
-    if _tiles:
-        st.markdown('<div style="display:grid;'
-                    'grid-template-columns:repeat(auto-fill,'
-                    'minmax(104px,1fr));gap:9px">'
-                    + "".join(_tiles) + "</div>",
-                    unsafe_allow_html=True)
-    return bool(_tiles)
+        _key = _prefix + "_tile_" + re.sub(r"[^A-Za-z0-9]", "_", _s)
+        _css.append(f".st-key-{_key} button{{background:{_bg}!important;"
+                    f"border:none!important;color:#fff!important;"
+                    f"border-radius:14px!important;min-height:84px;"
+                    f"box-shadow:0 8px 22px rgba(0,0,0,.35),"
+                    f"inset 0 1px 0 rgba(255,255,255,.18)}}"
+                    f".st-key-{_key} button p{{font-weight:800;"
+                    f"font-size:.95rem;line-height:1.35}}")
+    st.markdown("<style>" + "".join(_css) + "</style>",
+                unsafe_allow_html=True)
+    for _i in range(0, len(_shown), 3):
+        _cols = st.columns(3)
+        for _col, _s in zip(_cols, _shown[_i:_i + 3]):
+            _price, _pct = _data[_s]
+            _pct = _pct or 0.0
+            _dec = 4 if _price < 10 else 2
+            _label = {"^VIX": "VIX", "BTC-USD": "BTC"}.get(_s, _s)
+            _pin = " 📌" if _s in _pinned else ""
+            _key = _prefix + "_tile_" + re.sub(r"[^A-Za-z0-9]", "_", _s)
+            with _col:
+                if st.button(f"{_label}{_pin}\n{_price:,.{_dec}f}\n{_pct:+.2f}%",
+                             key=_key, use_container_width=True):
+                    _hm_line_card(_s, float(_price), float(_pct))
+    return True
 
 
 # Pinned names never rotate out (Alexander, 2027-01-01); the rest of
@@ -14695,11 +14822,11 @@ def _main_heatmap():
                        "in a few minutes."))
         return
     _pt_css()
-    if not _pt_heatmap_tiles(_syms, _data, _pinned=_HM_PINNED):
+    if not _pt_heatmap_tiles(_syms, _data, _pinned=_HM_PINNED, _prefix="main_hm"):
         st.caption(esc("No tiles came back — try again in a "
                        "few minutes."))
         return
-    st.caption(esc("📌 pinned · other tiles = today's biggest "
+    st.caption(esc("👆 Tap any tile for its line card. 📌 pinned · other tiles = today's biggest "
                    "movers, rotating as the day moves. Vs prior "
                    "close, delayed public data, cached 5 minutes."))
 
@@ -14723,8 +14850,8 @@ def _pt_watchlist():
         st.caption(esc("Feed unavailable right now — try again "
                        "in a few minutes."))
         return
-    _pt_heatmap_tiles(_syms, _data, _pinned=_HM_PINNED)
-    st.caption(esc("📌 pinned · movers rotate by biggest % move "
+    _pt_heatmap_tiles(_syms, _data, _pinned=_HM_PINNED, _prefix="pt_hm")
+    st.caption(esc("👆 Tap any tile for its line card. 📌 pinned · movers rotate by biggest % move "
                    "vs prior close, delayed public data, cached "
                    "5 minutes. Context only — the line decides."))
 
