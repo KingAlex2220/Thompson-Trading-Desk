@@ -14128,6 +14128,136 @@ def _tc_training():
                    "One line, one direction, and patience."))
 
 
+
+# ================= MACRO SNAPSHOT (Alexander, 2027-01-01) =================
+# Lightweight context only, inspired by a macro wire snapshot:
+# cross-asset moves, sector map, headline/event watch. Lazy-loaded
+# behind a button so Desk load speed is untouched; one Yahoo spark
+# call for every symbol, cached 5 minutes, failures cache as empty.
+# NEVER a signal: the weekly line of least resistance decides
+# direction; this only explains the weather around it.
+_MACRO_CROSS = [("SPY", "S&P 500"), ("QQQ", "Nasdaq 100"),
+                ("DIA", "Dow"), ("IWM", "Russell 2000"),
+                ("^VIX", "VIX"), ("GLD", "Gold"), ("USO", "Oil"),
+                ("BTC-USD", "Bitcoin"), ("UUP", "Dollar"),
+                ("TLT", "Long bonds")]
+_MACRO_SECTORS = [("XLK", "Tech"), ("XLC", "Comms"),
+                  ("XLY", "Cons. disc."), ("XLF", "Financials"),
+                  ("XLV", "Health"), ("XLI", "Industrials"),
+                  ("XLP", "Staples"), ("XLE", "Energy"),
+                  ("XLB", "Materials"), ("XLRE", "Real estate"),
+                  ("XLU", "Utilities")]
+_MACRO_EVENT_WORDS = ("strike", "war", "missile", "invasion",
+                      "ceasefire", "tariff", "shutdown", "emergency",
+                      "fed ", "fomc", "cpi", "jobs report",
+                      "rate cut", "rate hike", "default")
+
+
+@st.cache_data(ttl=300, show_spinner=False, max_entries=8)
+def _macro_load():
+    """One spark call -> {symbol: (price, pct_vs_prior_close)}.
+    Empty dict on any failure so the failure caches too."""
+    # Yahoo spark rejects >20 symbols per call (verified
+    # 2027-01-01): cross-asset and sectors go as two calls.
+    out = {}
+    for pairs in (_MACRO_CROSS, _MACRO_SECTORS):
+        syms = [s for s, _ in pairs]
+        try:
+            data = _fetch(
+                "https://query1.finance.yahoo.com/v7/finance/spark"
+                "?symbols=" + urllib.parse.quote(",".join(syms),
+                                                 safe=",")
+                + "&range=5d&interval=1d", timeout=4, attempts=1)
+        except Exception:
+            continue
+        for item in ((data.get("spark") or {}).get("result") or []):
+            resp = (item.get("response") or [{}])[0]
+            meta = resp.get("meta") or {}
+            closes = [c for c in ((resp.get("indicators") or {})
+                                  .get("quote") or [{}])[0]
+                      .get("close") or [] if c]
+            price = meta.get("regularMarketPrice")
+            if price is None and closes:
+                price = closes[-1]
+            if not price:
+                continue
+            prior = closes[-2] if len(closes) >= 2 else None
+            pct = ((float(price) / float(prior) - 1) * 100
+                   if prior else None)
+            out[item.get("symbol")] = (float(price), pct)
+    return out
+
+
+def _macro_row(data, pairs):
+    parts = []
+    for sym, label in pairs:
+        got = data.get(sym)
+        if not got:
+            continue
+        price, pct = got
+        arrow = "▲" if (pct or 0) > 0 else ("▼" if (pct or 0) < 0 else "■")
+        pct_txt = f"{pct:+.2f}%" if pct is not None else "n/a"
+        parts.append(f"{label} {arrow} {pct_txt}")
+    return " · ".join(parts)
+
+
+def _macro_snapshot():
+    st.subheader("🌐 Macro snapshot — context only")
+    st.caption(esc("Cross-asset, sectors and headlines in one "
+                   "glance. Context, never a signal — the weekly "
+                   "line decides direction, this never overrides it."))
+    if not st.session_state.get("_macro_open"):
+        if st.button("🌐 Open macro snapshot", key="macro_open_btn"):
+            st.session_state["_macro_open"] = True
+            st.rerun()
+        return
+    data = _macro_load()
+    if not data:
+        st.caption(esc("Macro feed unavailable right now — the "
+                       "Desk board above is unaffected. Try again "
+                       "in a few minutes."))
+        return
+    try:
+        headlines, _ok = _v3_load_market_headlines()
+    except Exception:
+        headlines = []
+    spy_pct = (data.get("SPY") or (None, None))[1]
+    vix_pct = (data.get("^VIX") or (None, None))[1]
+    event = None
+    for h in headlines[:8]:
+        title = str(h.get("title") or "")
+        if any(w in title.lower() for w in _MACRO_EVENT_WORDS):
+            event = title
+            break
+    if event:
+        st.markdown(esc(f"⚠️ **Event watch:** {event}"))
+    elif (spy_pct is not None and abs(spy_pct) >= 1.0) or \
+            (vix_pct is not None and abs(vix_pct) >= 10.0):
+        st.markdown(esc("⚠️ **Event watch:** outsized index/VIX "
+                        "move today — check headlines below."))
+    else:
+        st.markdown(esc("✅ **No major event flagged** in the "
+                        "latest headlines."))
+    st.markdown(esc("**Cross-asset:** " + _macro_row(data, _MACRO_CROSS)))
+    sectors = [(s, l) for s, l in _MACRO_SECTORS if s in data]
+    sectors.sort(key=lambda p: -(data[p[0]][1] or 0))
+    if sectors:
+        st.markdown(esc("**Sectors, strongest first:** "
+                        + _macro_row(data, sectors)))
+    if headlines:
+        st.markdown(esc("**Latest headlines:**"))
+        for h in headlines[:5]:
+            title = str(h.get("title") or "").strip()
+            link = str(h.get("link") or "").strip()
+            pub = str(h.get("publisher") or "").strip()
+            if title and link:
+                st.markdown(esc(f"- [{title}]({link})"
+                                + (f" — {pub}" if pub else "")))
+    st.caption(esc("Delayed public data, refreshes every 5 "
+                   "minutes. One line, one direction, and patience."))
+
+
+
 def _education():
     """📚 EDUCATION VIEW (2026-11-12): every piece of
     teaching content on its own tab — the How to Trade card, the
@@ -14255,6 +14385,7 @@ if _VIEW == "📚 Education":
 if _VIEW == "💼 Ticker & Positions":
     _v3_render_view()
     st.stop()
+_macro_snapshot()
 # Speed pass (2026-12-11): warm every desk loader in parallel so
 # the board draws after the slowest single fetch, not the sum.
 _prefetch_parallel([
