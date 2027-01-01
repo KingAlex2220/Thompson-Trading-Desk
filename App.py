@@ -4040,9 +4040,13 @@ def resolve_symbol(raw):
     """Resolve a typed ticker to (yahoo_symbol, kind) — kind is Yahoo's
     instrumentType (EQUITY / ETF / INDEX / CRYPTOCURRENCY / ...). A bare
     crypto name (BTC) retries as BTC-USD. (None, None) when nothing resolves."""
-    cand = (raw or "").strip().upper()
+    cand = (raw or "").strip().upper().replace("/", "").replace(" ", "")
     if not cand:
         return None, None
+    # Forex (Alexander, 2027-01-01): EURUSD / EUR/USD -> EURUSD=X
+    _FX = {"EUR","GBP","USD","JPY","CHF","CAD","AUD","NZD","CNY","HKD","SGD","MXN","ZAR","SEK","NOK","DKK","PLN","TRY","KRW","INR","BRL"}
+    if len(cand)==6 and cand[:3] in _FX and cand[3:] in _FX:
+        cand = cand + "=X"
     # A bare major crypto name means the coin, not a same-ticker stock/ETF
     # (typing BTC must not land on the Grayscale mini trust): try the -USD
     # pair FIRST and take it when it resolves as a cryptocurrency.
@@ -9852,31 +9856,41 @@ def _v3_chart_config():
 
 
 def _tv_crosshair(x_field):
-    """TradingView-style crosshair (Alexander, 2027-01-01): hover/tap
-    snaps to the nearest candle, dashed vertical guide + marker;
-    OHLC reads in the tooltip. Pure client-side Vega param — no
-    extra fetch, no rerun cost."""
-    param = {"name": "tv_hover", "select": {"type": "point",
-             "fields": [x_field], "nearest": True,
-             "on": "pointerover", "clear": "pointerout"}}
-    layers = [
-        {"mark": {"type": "rule", "color": "#787B86", "strokeDash": [4, 4],
-                  "strokeWidth": 1},
-         "transform": [{"filter": {"param": "tv_hover", "empty": False}}],
-         "encoding": {"x": {"field": x_field, "type": "ordinal"}}},
-        {"mark": {"type": "point", "filled": True, "size": 60,
-                  "color": "#D1D4DC", "stroke": "#131722", "strokeWidth": 1},
-         "transform": [{"filter": {"param": "tv_hover", "empty": False}}],
-         "encoding": {"x": {"field": x_field, "type": "ordinal"},
-                      "y": {"field": "close", "type": "quantitative"},
-                      "tooltip": [{"field": x_field, "title": "Bar"},
-                                  {"field": "open", "format": ".2f"},
-                                  {"field": "high", "format": ".2f"},
-                                  {"field": "low", "format": ".2f"},
-                                  {"field": "close", "format": ".2f"}]}},
-    ]
-    return param, layers
+    """Tap/drag reads candle via tooltip. NOTE: Vega selection
+    params blank the whole chart in Streamlit (verified visually
+    2027-01-01, mini-app bisect) — do not re-add params here."""
+    return [], []
 
+
+def _tv_mobile_css():
+    st.markdown("""<style>
+@media (max-width:640px){
+ .block-container{padding:.35rem .3rem 3rem !important;max-width:100% !important}
+ [data-testid="stVegaLiteChart"]{width:100% !important;min-height:440px !important;background:linear-gradient(180deg,#171c2b,#10141f) !important;border:1px solid #2A2E39;border-top:none;border-radius:0 0 14px 14px;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(38,166,154,.12),0 0 28px rgba(38,166,154,.10);animation:tvIn .45s ease-out both}
+ [data-testid="stVegaLiteChart"] svg{touch-action:pan-y pinch-zoom;-webkit-tap-highlight-color:transparent}
+ [data-testid="stSegmentedControl"] button{min-height:52px !important;font-size:17px !important;flex:1 !important;padding:10px 6px !important;transition:transform .15s ease,box-shadow .15s ease,background .15s ease !important} [data-testid="stSegmentedControl"] button:active{transform:scale(.97)} [data-testid="stSegmentedControl"] button[aria-checked="true"]{box-shadow:0 6px 18px rgba(38,166,154,.35)} @keyframes tvIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}} @media (prefers-reduced-motion:reduce){[data-testid="stVegaLiteChart"]{animation:none}}
+ [data-testid="stTextInput"] input{min-height:52px !important;font-size:17px !important}
+}
+</style>""",unsafe_allow_html=True)
+
+
+def _tv_render_chart(df,spec,height=440):
+    """Explicit height + no Streamlit theme override: fixes blank/
+    collapsed Vega chart on mobile (header showed, graphic didn't)."""
+    _tv_mobile_css()
+    try:
+        spec=dict(spec); spec.pop("params",None); spec["width"]="container"; spec["autosize"]={"type":"fit","contains":"padding"}
+    except Exception:
+        pass
+    with st.container(height=height+8,border=False):
+        st.vega_lite_chart(df,spec,width="stretch",height=height,theme=None)
+
+
+def _tv_bottom_pills(key):
+    if key not in st.session_state:
+        st.session_state[key]="15m"
+    st.segmented_control("Timeframe",["15m","1D","1W"],key=key,label_visibility="collapsed")
+    st.caption("Tap or drag on the chart to read a candle · pinch to zoom the page · double-tap to clear.")
 
 def _tv_ohlc_legend(sym_label, df, tf_label):
     """OHLC legend line over the chart, TradingView-style: symbol,
@@ -9890,9 +9904,9 @@ def _tv_ohlc_legend(sym_label, df, tf_label):
         col = "#26A69A" if chg >= 0 else "#EF5350"
         st.markdown(
             f"<div style='font-family:monospace;font-size:15px;color:#B2B5BE;"
-            f"background:#131722;border:1px solid #2A2E39;border-bottom:none;"
+            f"background:linear-gradient(160deg,#1b2133,#121722);border:1px solid #2A2E39;border-bottom:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 10px 24px rgba(0,0,0,.35);"
             f"padding:10px 12px;border-radius:8px 8px 0 0'>"
-            f"<b style='color:#D1D4DC'>{esc(str(sym_label))}</b> · {esc(tf_label)}"
+            f"<span style='font-size:22px;font-weight:800;color:#FFFFFF'>{esc(str(sym_label))}</span> <span style='font-size:15px'>{esc(tf_label)}</span> <span style='font-size:20px;font-weight:700;color:{col}'>{float(b['close']):.2f}</span><br>"
             f" &nbsp;Open <span style='color:{col}'>{float(b['open']):.2f}</span>"
             f" High <span style='color:{col}'>{float(b['high']):.2f}</span>"
             f" Low <span style='color:{col}'>{float(b['low']):.2f}</span>"
@@ -9937,10 +9951,10 @@ def _v3_candle_spec(df=None, force_volume=False):
     if _v3_has_volume(df) or force_volume:
         return {"background": "#131722", "config": _v3_chart_config(),
                 "resolve": {"scale": {"x": "shared"}},
-                "vconcat": [{"height": 320, "layer": layers, "params": [_tvp]},
+                "vconcat": [{"height": 380, "layer": layers},
                             _v3_volume_panel("date", vmax=_v3_max_volume(df))]}
-    return {"height": 360, "background": "#131722",
-            "config": _v3_chart_config(), "layer": layers, "params": [_tvp]}
+    return {"height": 440, "background": "#131722",
+            "config": _v3_chart_config(), "layer": layers}
 
 
 def _v3_chart_df(daily_bars):
@@ -10008,10 +10022,10 @@ def _v3_candle_spec_15m(df=None, show_sr=True, force_volume=False):
     if _v3_has_volume(df) or force_volume:
         return {"background": "#131722", "config": _v3_chart_config(),
                 "resolve": {"scale": {"x": "shared"}},
-                "vconcat": [{"height": 320, "layer": layers, "params": [_tvp]},
+                "vconcat": [{"height": 380, "layer": layers},
                             _v3_volume_panel("time", vmax=_v3_max_volume(df))]}
-    return {"height": 360, "background": "#131722",
-            "config": _v3_chart_config(), "layer": layers, "params": [_tvp]}
+    return {"height": 440, "background": "#131722",
+            "config": _v3_chart_config(), "layer": layers}
 
 
 def _v3_full_name(*sources):
@@ -10538,23 +10552,23 @@ def _v3_render_ticker(sym, vix_now, is_crypto=False):
         st.caption(f"{esc(sym)} · Live candlestick chart")
     else:
         st.subheader("📈 Live candlestick chart")
-    tf = st.segmented_control("Chart timeframe", ["15m", "1D", "1W"],
-                              default="15m", key="v3_ticker_chart_tf_tv",
-                              label_visibility="collapsed") or "15m"
+    tf = st.session_state.get("v3_ticker_chart_tf_tv", "15m")
+    if tf not in ("15m", "1D", "1W"):
+        tf = "15m"
     tf = {"15m": "15-minute", "1D": "Daily", "1W": "Weekly"}[tf]
     try:
         if tf == "Weekly":
             wk, _mw = _v3_load_weekly(sym)
             cdf = _v3_chart_df(wk)
             _tv_ohlc_legend(sym, cdf, "1W")
-            st.vega_lite_chart(cdf, _v3_candle_spec(cdf), width="stretch")
+            _tv_render_chart(cdf, _v3_candle_spec(cdf))
             st.caption("Weekly candles, last 2 years · gold line = 20-week average · blue line = 50-week average · volume bars below · "
                        f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
         elif tf == "Daily":
             dy, _md = _v3_load_daily(sym, "6mo")
             cdf = _v3_chart_df(dy)
             _tv_ohlc_legend(sym, cdf, "1D")
-            st.vega_lite_chart(cdf, _v3_candle_spec(cdf), width="stretch")
+            _tv_render_chart(cdf, _v3_candle_spec(cdf))
             st.caption("Daily candles, last 6 months · gold line = 20-day average · blue line = 50-day average · volume bars below · "
                        f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
         else:
@@ -10562,13 +10576,14 @@ def _v3_render_ticker(sym, vix_now, is_crypto=False):
             if bars15c:
                 vdf = _v3_chart_df_15m(bars15c)
                 _tv_ohlc_legend(sym, vdf, "15m")
-                st.vega_lite_chart(vdf, _v3_candle_spec_15m(vdf), width="stretch")
+                _tv_render_chart(vdf, _v3_candle_spec_15m(vdf))
                 st.caption("15-minute candles, last 5 trading days, regular session (9:30am–4:00pm ET) · volume bars below · dashed lines mark each day's range from its first 15-minute candle (red = support, green = resistance — drawn once that candle closes) · "
                            f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
             else:
                 st.info("No 15-minute bars came back right now — try the Weekly view.")
     except Exception as e:
         st.warning(f"The chart could not load right now ({e}).")
+    _tv_bottom_pills("v3_ticker_chart_tf_tv")
 
     # ---- market phase (the desk's own classify_phase engine) ----
     st.subheader("🧭 Market Phase")
@@ -14326,6 +14341,209 @@ def _macro_snapshot():
 
 
 
+
+# ================= BACKTEST MODE (Alexander, 2027-01-01) =================
+# Money Candle / PDH-PDL backtest. Lazy: nothing fetches or computes
+# until Open + Run are tapped, so Desk load speed is untouched.
+# Pattern: Candle 1 closes beyond yesterday's high/low, Candle 2
+# holds beyond it, enter Candle 3 open. First sequence per direction
+# per day. Underlying points only -- no option premium, fees or
+# slippage -- so this grades the pattern, not a P&L promise.
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=16)
+def _bt_load(sym, interval, start_iso, end_iso):
+    """Session bars for the backtest; [] on failure so it caches."""
+    try:
+        # range= (not period1/2): Yahoo rejects 15m windows that
+        # start >60d ago, and we need the prior day for PDH/PDL.
+        # Fetch the full available window, filter dates locally.
+        _rng = "60d" if interval == "15m" else "2y"
+        data = _fetch(
+            "https://query1.finance.yahoo.com/v8/finance/chart/"
+            + urllib.parse.quote(sym, safe="-._")
+            + f"?interval={interval}&range={_rng}",
+            timeout=6, attempts=1)
+        res = data["chart"]["result"][0]
+        ts = res["timestamp"]
+        q = res["indicators"]["quote"][0]
+        crypto = sym.endswith("-USD")
+        bars = []
+        for i, t in enumerate(ts):
+            if q["close"][i] is None or q["open"][i] is None:
+                continue
+            dt = datetime.fromtimestamp(t, UTC if crypto else ET)
+            if not crypto and (dt.weekday() >= 5 or not
+                               (dtime(9, 30) <= dt.time()
+                                < dtime(16, 0))):
+                continue
+            bars.append({"date": dt.date(), "dt": dt,
+                         "open": float(q["open"][i]),
+                         "high": float(q["high"][i]),
+                         "low": float(q["low"][i]),
+                         "close": float(q["close"][i])})
+        return bars
+    except Exception:
+        return []
+
+
+def _bt_compute(bars, start_date, interval, end_date=None):
+    """Pure Money Candle scan -> list of trade dicts."""
+    days = {}
+    for b in bars:
+        days.setdefault(b["date"], []).append(b)
+    dates = sorted(days)
+    step60 = 4 if interval == "15m" else 1
+    trades = []
+    for di in range(1, len(dates)):
+        day = dates[di]
+        if day < start_date or (end_date and day > end_date):
+            continue
+        prior = days[dates[di - 1]]
+        pdh = max(b["high"] for b in prior)
+        pdl = min(b["low"] for b in prior)
+        today = days[day]
+        found = set()
+        for i in range(len(today) - 2):
+            c1, c2, c3 = today[i], today[i + 1], today[i + 2]
+            for side, level in (("Calls", pdh), ("Puts", pdl)):
+                if side in found:
+                    continue
+                if side == "Calls":
+                    ok = c1["close"] > level and c2["close"] > level
+                else:
+                    ok = c1["close"] < level and c2["close"] < level
+                if not ok:
+                    continue
+                found.add(side)
+                entry = c3["open"]
+                sign = 1 if side == "Calls" else -1
+                rest = today[i + 2:]
+                chk = today[min(i + 2 + step60, len(today) - 1)]
+                trades.append({
+                    "date": day.isoformat(), "side": side,
+                    "entry_time": c3["dt"].strftime("%H:%M"),
+                    "prime": dtime(9, 45) <= c3["dt"].time()
+                             <= dtime(11, 30),
+                    "level": level, "entry": entry,
+                    "day_pts": sign * (today[-1]["close"] - entry),
+                    "pts60": sign * (chk["close"] - entry),
+                    "mfe": sign * ((max(b["high"] for b in rest)
+                                    if sign > 0 else
+                                    min(b["low"] for b in rest))
+                                   - entry),
+                    "mae": sign * ((min(b["low"] for b in rest)
+                                    if sign > 0 else
+                                    max(b["high"] for b in rest))
+                                   - entry),
+                    "invalidated": any(
+                        (b["close"] <= level if sign > 0
+                         else b["close"] >= level) for b in rest),
+                })
+    return trades
+
+
+def _backtest_mode():
+    st.subheader("🧪 Backtest mode — Money Candle")
+    st.caption(esc("Test the pattern on past candles: Candle 1 "
+                   "closes beyond yesterday's high/low, Candle 2 "
+                   "holds, enter Candle 3 open. Points on the "
+                   "underlying only — no option premium or fees."))
+    if not st.session_state.get("_bt_open"):
+        if st.button("🧪 Open backtest", key="bt_open_btn"):
+            st.session_state["_bt_open"] = True
+            st.rerun()
+        return
+    _today = datetime.now(ET).date()
+    _sym = st.text_input("Symbol", value="SPY", key="bt_sym",
+                         help="Any stock, ETF or crypto (BTC works).")
+    _tf = st.segmented_control("Candle size", ["15m", "60m"],
+                               default="15m", key="bt_tf")
+    _range = st.date_input(
+        "Date range",
+        value=(_today - timedelta(days=59), _today),
+        max_value=_today, key="bt_range",
+        help="15m data goes back about 60 days; 60m about 2 years.")
+    _side = st.segmented_control(
+        "Direction", ["Both", "Calls", "Puts"], default="Both",
+        key="bt_side")
+    _prime = st.checkbox("Prime window only (9:45–11:30 AM ET)",
+                         value=False, key="bt_prime")
+    if st.button("▶️ Run backtest", key="bt_run_btn",
+                 type="primary"):
+        _raw = (_sym or "SPY").strip().upper()
+        if "-" not in _raw and _raw in CRYPTO_BASES:
+            _raw += "-USD"
+        if isinstance(_range, (list, tuple)) and len(_range) == 2:
+            _start, _end = _range
+        else:
+            _start, _end = _today - timedelta(days=59), _today
+        _max_days = 59 if _tf == "15m" else 729
+        _floor = _end - timedelta(days=_max_days)
+        if _start < _floor:
+            _start = _floor
+            st.caption(esc(f"Range trimmed to the last "
+                           f"{_max_days + 1} days — that is as far "
+                           f"back {_tf} data goes."))
+        with st.spinner("Running the pattern over past candles…"):
+            _bars = _bt_load(_raw, _tf or "15m",
+                             _start.isoformat(), _end.isoformat())
+            _trades = _bt_compute(_bars, _start, _tf or "15m", _end)
+        st.session_state["_bt_result"] = {
+            "sym": _raw, "tf": _tf or "15m",
+            "start": _start.isoformat(), "end": _end.isoformat(),
+            "bars": sum(1 for b in _bars if _start <= b["date"] <= _end), "trades": _trades}
+    _res = st.session_state.get("_bt_result")
+    if not _res:
+        st.caption(esc("Pick a symbol and tap Run — nothing loads "
+                       "until you do, so the Desk stays fast."))
+        return
+    _trades = [t for t in _res["trades"]
+               if (_side in (None, "Both") or t["side"] == _side)
+               and (not _prime or t["prime"])]
+    st.markdown(esc(f"**{_res['sym']} · {_res['tf']} · "
+                    f"{_res['start']} → {_res['end']}**"))
+    if not _res["bars"]:
+        st.caption(esc("No data came back for that symbol/range — "
+                       "check the ticker and run again."))
+        return
+    if not _trades:
+        st.caption(esc("No Money Candle sequences in that range "
+                       "with those filters. Try Both directions or "
+                       "a wider range."))
+        return
+    _wins = [t for t in _trades if t["day_pts"] > 0]
+    _c1, _c2, _c3, _c4 = st.columns(4)
+    _c1.metric("Trades", len(_trades))
+    _c2.metric("Win % (day close)",
+               f"{100 * len(_wins) / len(_trades):.1f}%")
+    _c3.metric("Avg pts",
+               f"{sum(t['day_pts'] for t in _trades) / len(_trades):+.2f}")
+    _c4.metric("Avg best move (MFE)",
+               f"{sum(t['mfe'] for t in _trades) / len(_trades):+.2f}")
+    _med = statistics.median(t["day_pts"] for t in _trades)
+    _avg60 = sum(t["pts60"] for t in _trades) / len(_trades)
+    _avgmae = sum(t["mae"] for t in _trades) / len(_trades)
+    _inv = sum(1 for t in _trades if t["invalidated"])
+    st.markdown(esc(
+        f"Median **{_med:+.2f} pts** · avg at +60 min "
+        f"**{_avg60:+.2f} pts** · avg worst dip (MAE) "
+        f"**{_avgmae:+.2f} pts** · invalidated (closed back "
+        f"through the level) **{_inv}/{len(_trades)}**."))
+    st.markdown(esc("**Most recent trades:**"))
+    for t in _trades[-15:][::-1]:
+        st.markdown(esc(
+            f"- {t['date']} {t['entry_time']} · {t['side']} @ "
+            f"{t['entry']:.2f} (level {t['level']:.2f}) · day "
+            f"{t['day_pts']:+.2f} pts · best {t['mfe']:+.2f} · "
+            f"+60m {t['pts60']:+.2f}"
+            + (" · ⭐ prime" if t["prime"] else "")
+            + (" · invalidated" if t["invalidated"] else "")))
+    st.caption(esc("Past pattern only — one regime can flatter it. "
+                   "Banking +50%/+100% with the ladder is where "
+                   "the money is; holding to invalidation is not. "
+                   "Education only, not financial advice."))
+
+
+
 def _education():
     """📚 EDUCATION VIEW (2026-11-12): every piece of
     teaching content on its own tab — the How to Trade card, the
@@ -14341,6 +14559,7 @@ def _education():
     # their functions stay in the file, uncalled, as the restore path.
     _process_walkthrough()
     _tc_training()
+    _backtest_mode()
     _smax_glossary_popover()
     with st.expander("📖 Plain-English glossary — every term, no jargon"):
         for term, definition in GLOSSARY:
@@ -15555,10 +15774,10 @@ tick(); setInterval(tick, 1000);
 def _candle_spec(pdh_, pdl_, stretch_lv=None, gov_lv=None):
     _tvp, _tvl = _tv_crosshair("time")
     _spec = {
-        "height": 340,
+        "height": 440,
         "background": "#131722",
         "config": _v3_chart_config(),
-        "params": [_tvp],
+        
         "layer": [
             {"mark": {"type": "rule", "size": 1},
              "encoding": {
@@ -15644,7 +15863,12 @@ def _live_chart():
         if _c_roll is not None and _c_roll["in_session"]:
             _c_roll = None
     _c_px, _c_note = _chart_price(f_spot, _c_roll)
-    st.markdown(f"**📈 {SYM} — live candlestick chart with the lines** · {SYM} {_c_px:.2f}{_c_note} · updated {datetime.now(ET).strftime('%-I:%M:%S %p ET')}")
+    st.markdown(f"**📈 {SYM} — live chart** · {_c_px:.2f}{_c_note} · {datetime.now(ET).strftime('%-I:%M:%S %p ET')}")
+    _q = st.text_input("Search any ticker — stock, ETF, crypto (BTC), forex (EURUSD)", value=SYM, key="tv_symbol_search", label_visibility="collapsed", placeholder="SPY · QQQ · AAPL · BTC · EURUSD")
+    if _q and _q.strip().upper() != SYM:
+        st.session_state["sym_raw"] = _q.strip().upper()
+        st.session_state["sym_saved"] = _q.strip().upper()
+        st.rerun(scope="app")
     if _stretch:
         _sd = _stretch["dist_pct"]
         _sw = "below" if _sd < 0 else "above" if _sd > 0 else "on"
@@ -15677,11 +15901,23 @@ def _live_chart():
             for _k in ("dn1.0", "up1.0", "dn1.5", "up1.5", "dn2.5", "up2.5"):
                 if _s_lo <= _stretch["levels"][_k] <= _s_hi:
                     _stretch_lv.append((_stretch["levels"][_k], [4, 3], 1))
-        _tv_ohlc_legend(SYM, cdf, "15m")
-        st.caption(esc(f"Yesterday high {f_pdh:.2f} (gold line) · Yesterday low {f_pdl:.2f} (blue line)"
+        _ltf = st.session_state.get("tv_live_tf", "15m")
+        if _ltf in ("1D", "1W"):
+            if _ltf == "1W":
+                _wk, _mw = _v3_load_weekly(SYM); _cdf2 = _v3_chart_df(_wk)
+            else:
+                _dy, _md = _v3_load_daily(SYM, "6mo"); _cdf2 = _v3_chart_df(_dy)
+            _tv_ohlc_legend(SYM, _cdf2, _ltf)
+            _tv_render_chart(_cdf2, _v3_candle_spec(_cdf2))
+            _tv_bottom_pills("tv_live_tf")
+        else:
+            _tv_ohlc_legend(SYM, cdf, "15m")
+        if _ltf not in ("1D", "1W"):
+            st.caption(esc(f"Yesterday high {f_pdh:.2f} (gold line) · Yesterday low {f_pdl:.2f} (blue line)"
                        + (f" · governing line {LG_DOWN_KILL:.2f} (dashed amber)" if IS_SPY else "")
                        + " · tap any candle to see its open, high, low and close."))
-        st.vega_lite_chart(cdf, _candle_spec(f_pdh, f_pdl, _stretch_lv, gov_lv=(LG_DOWN_KILL if IS_SPY else (f_pdh + f_pdl) / 2.0)), width="stretch")
+            _tv_render_chart(cdf, _candle_spec(f_pdh, f_pdl, _stretch_lv, gov_lv=(LG_DOWN_KILL if IS_SPY else (f_pdh + f_pdl) / 2.0)))
+            _tv_bottom_pills("tv_live_tf")
     except Exception:
         fallback_df = pd.DataFrame({
             SYM: cdf["close"].tolist(), "PDH": [f_pdh] * len(cdf), "PDL": [f_pdl] * len(cdf)},
