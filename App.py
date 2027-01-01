@@ -15545,11 +15545,13 @@ def _chart_paper(sym, tf, price, ctx):
                        f"net ${_net:+,.2f} (practice money)."))
 
 
-def _pro_tools():
+def _pro_tools(auto_open=False):
     st.subheader("🛠️ Pro Tools — heatmap, sizing, replay & more")
     st.caption(esc("Ten tools that make the Desk worth it. "
                    "Pick one — only that tool loads, so the "
                    "Desk stays fast."))
+    if auto_open:
+        st.session_state["_pt_open"] = True
     if not st.session_state.get("_pt_open"):
         if st.button("🛠️ Open Pro Tools", key="pt_open_btn"):
             st.session_state["_pt_open"] = True
@@ -15602,7 +15604,7 @@ def _education():
     _process_walkthrough()
     _tc_training()
     _backtest_mode()
-    _pro_tools()
+    st.info("🛠️ Pro Tools has its own tab now — tap 🛠️ Pro Tools at the top for heatmap, sizing, replay, paper trade & more.")
     _smax_glossary_popover()
     with st.expander("📖 Plain-English glossary — every term, no jargon"):
         for term, definition in GLOSSARY:
@@ -15628,6 +15630,8 @@ elif st.session_state.get("app_view") == "🔍 Stock Screener":
     st.markdown("**📈 The Thompson Trading Desk — 🔍 Stock Screener**")
 elif st.session_state.get("app_view") == "📚 Education":
     st.markdown("**📈 The Thompson Trading Desk — 📚 Education**")
+elif st.session_state.get("app_view") == "🛠️ Pro Tools":
+    st.markdown("**📈 The Thompson Trading Desk — 🛠️ Pro Tools**")
 else:
     st.title("📈 The Thompson Trading Desk")
     st.caption("Trade the line of least resistance.")
@@ -15648,7 +15652,7 @@ st.session_state.setdefault("sym_raw", "SPY")
 # phone's first screen to the round. The stored value is mirrored to
 # a plain key (sym_saved) so the desk gets its symbol back verbatim
 # when he flips back, even if the unrendered widget's state lapses.
-if st.session_state.get("app_view") in ("🎮 Trade Simulator", "🔍 Stock Screener", "📚 Education"):
+if st.session_state.get("app_view") in ("🎮 Trade Simulator", "🔍 Stock Screener", "📚 Education", "🛠️ Pro Tools"):
     _sym_typed = st.session_state["sym_raw"]
 else:
     _sym_typed = st.text_input("Symbol — any stock, ETF, or crypto (SPY is home; try QQQ, AAPL, BTC, ETH, SOL)",
@@ -15675,7 +15679,7 @@ _lg_fill_sync_to_browser()
 # ---- view switch (2026-11-07): the Trade Simulator gets
 # its own tab, so its board, banner, chart and buttons sit together
 # as one screen apart from the live desk's long scrolling page.
-_VIEW = st.segmented_control("View", ["📈 Live Desk", "🤖 Ask the Desk", "📚 Education", "💼 Ticker & Positions"],
+_VIEW = st.segmented_control("View", ["📈 Live Desk", "🤖 Ask the Desk", "🛠️ Pro Tools", "📚 Education", "💼 Ticker & Positions"],
                              default="📈 Live Desk", key="app_view",
                              label_visibility="collapsed")
 # query params seed only; auto-sync removed (rerun cost)
@@ -15709,6 +15713,10 @@ if _VIEW == "🤖 Ask the Desk":
     st.session_state["smax_tools_on"]=True
     _smax_tools(_sym,_spot,_pdh,_pdl,_gov,_bud,private=False)
     _smax_premium_preview(private=False)
+    _muse_supercharge()
+    st.stop()
+if _VIEW == "🛠️ Pro Tools":
+    _pro_tools(auto_open=True)
     _muse_supercharge()
     st.stop()
 if _VIEW == "📚 Education":
