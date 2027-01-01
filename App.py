@@ -16289,7 +16289,7 @@ if bars:
     # session's board — rolled lines, the last extended print, the
     # next session's title (see _header_frame by the overnight board).
     @st.fragment(run_every=60)
-    def _board_header():
+    def _board_top():
         try:
             _hb, _hm = load_bars(SYM, IS_CRYPTO)
         except Exception:
@@ -16378,6 +16378,39 @@ tick(); setInterval(tick, 1000);
         _g1.metric("Governing line", f"{_smax_gov:.2f}", f"{_h_px - _smax_gov:+.2f} pts")
         _g2.metric("Desk direction", "CALLS only" if (_spy_line_up(_h_px, _smax_gov) if IS_SPY else _h_px > _smax_gov) else "PUTS only")
         _g3.metric("Budget", f"${float(st.session_state.get('budget_usd', 250)):,.0f}")
+
+    # Board detail (freshness/momentum/intraday/pivot/governing)
+    # renders BELOW the heatmap: Alexander, 2027-01-01, asked for
+    # the heatmap higher, right under the core board. Its own 60s
+    # fragment like the top; loaders are cached, so the split
+    # adds no fetch. Heatmap stays outside both fragments so its
+    # lazy Load button + tap-card dialog behave as before.
+    @st.fragment(run_every=60)
+    def _board_rest():
+        try:
+            _hb, _hm = load_bars(SYM, IS_CRYPTO)
+        except Exception:
+            _hb, _hm = bars, meta_price
+        if not _hb:
+            _hb, _hm = bars, meta_price
+        _hext = None
+        if not IS_CRYPTO:
+            try:
+                _hext = load_overnight(SYM)
+            except Exception:
+                _hext = None
+        _hv = vix
+        try:
+            _hv = load_vix()
+        except Exception:
+            pass
+        _hf = _header_frame(_hb, _hm, _hext, datetime.now(ET), IS_CRYPTO, GB, GG)
+        if _hf is None:
+            _hf = {"mode": "live", "title_date": eval_date, "pdh": PDH, "pdl": PDL,
+                   "px": spot, "chg_txt": f"{day_chg:+.2f} vs prior close",
+                   "pdh_label": "Yesterday's high (PDH)",
+                   "pdl_label": "Yesterday's low (PDL)", "caption": None}
+        _h_pdh, _h_pdl, _h_px = _hf["pdh"], _hf["pdl"], _hf["px"]
         if _hf["caption"]:
             st.caption(esc(_hf["caption"]))
         _tl_render_freshness(SYM, fallback_price=_h_px,
@@ -16418,9 +16451,12 @@ tick(); setInterval(tick, 1000);
                        f"timeframe), Market Phase and the momentum meter "
                        f"are context inside that direction — none of "
                        f"them overrides the governing line."))
-    _board_header()
+    _board_top()
     st.session_state["_smax_snapshot"]=(SYM,float(spot),float(PDH),float(PDL),float(LG_DOWN_KILL if IS_SPY else (PDH+PDL)/2.0),float(st.session_state.get("budget_usd",250)))
+    # Heatmap right under the core board (Alexander, 2027-01-01:
+    # moved higher, above momentum/pivot/governing detail).
     _main_heatmap()
+    _board_rest()
 
     # ---- Weekly ladder, loaded once here (2026-11-19):
     # the Long Game card in the primary block reads the ladder
