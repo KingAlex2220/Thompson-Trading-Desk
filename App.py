@@ -14521,6 +14521,8 @@ def _pt_state():
                             for _k in ("alerts", "paper", "board", "chart_paper"):
                                 if isinstance(_d.get(_k), list):
                                     ss["_pt_state"][_k] = _d[_k]
+                            if isinstance(_d.get("flip_alert"), bool):
+                                ss["_pt_state"]["flip_alert"] = _d["flip_alert"]
                     except Exception:
                         pass
     return ss["_pt_state"]
@@ -15545,6 +15547,379 @@ def _chart_paper(sym, tf, price, ctx):
                        f"net ${_net:+,.2f} (practice money)."))
 
 
+
+# ================= SET APART 6 (Alexander, 2027-01-01) =================
+# Six things no other platform does his way, one lazy tab: only the
+# selected tool renders, nothing fetches until its button is tapped.
+_SA_TOOLS = ["🕯️ Money Candle detector", "🔁 Line flip alert",
+             "🌱 Confidence mode", "🎓 Paper graduation",
+             "⚡ Muse inside", "⏪ Replay my mistakes"]
+_SA_LESSONS = {
+    "Line direction only": "Step 1 — find the line first. Weekly "
+        "close vs the line picks your only side; the other side "
+        "does not exist that week.",
+    "Waited for trigger": "Step 3 — Candle 1 closes beyond, "
+        "Candle 2 holds, enter Candle 3 open. No trigger, no trade.",
+    "Sized to budget": "Step 2 — size to the budget you set before "
+        "the open. One contract you can afford beats five you fear.",
+    "Banked on ladder": "Step 4 — bank +50%, bank +100%, let the "
+        "runner hunt. The ladder is where the money is.",
+    "Honored the exit": "Step 5 — close back through the level = "
+        "out, at the print. Invalidation is not a suggestion.",
+    "Journaled same day": "Step 6 — write it down same day: side, "
+        "trigger, rules kept, one lesson. Memory edits; paper doesn't.",
+}
+
+
+def _sa_card(lines):
+    st.markdown('<div class="pt-card">'
+                + "<br>".join(_pt_h(x) for x in lines)
+                + "</div>", unsafe_allow_html=True)
+
+
+def _sa_money_state(bars):
+    """Pure Money Candle read on the latest session in bars."""
+    days = {}
+    for b in bars or []:
+        days.setdefault(b["date"], []).append(b)
+    dates = sorted(days)
+    if len(dates) < 2:
+        return None
+    day, prior = days[dates[-1]], days[dates[-2]]
+    pdh = max(b["high"] for b in prior)
+    pdl = min(b["low"] for b in prior)
+    out = {"date": dates[-1], "pdh": pdh, "pdl": pdl,
+           "last": day[-1], "state": "WAITING", "side": None,
+           "level": None, "entry_time": None, "prime": False}
+    for side, level in (("Calls", pdh), ("Puts", pdl)):
+        for i in range(len(day) - 1):
+            c1, c2 = day[i], day[i + 1]
+            beyond = (lambda c: c["close"] > level) if side == "Calls" \
+                else (lambda c: c["close"] < level)
+            if beyond(c1) and beyond(c2):
+                rest = day[i + 2:]
+                inv = any(not beyond(b) for b in rest) if rest else False
+                out.update(side=side, level=level,
+                           entry_time=(rest[0]["dt"] if rest
+                                       else c2["dt"]),
+                           prime=dtime(9, 45) <= (rest[0]["dt"].time()
+                                   if rest else c2["dt"].time())
+                                 <= dtime(11, 30),
+                           state="INVALIDATED" if inv else
+                                 ("ENTERED" if rest else "ENTER C3"))
+                return out
+    last = day[-1]
+    if last["close"] > pdh:
+        out.update(state="C1 ONLY", side="Calls", level=pdh)
+    elif last["close"] < pdl:
+        out.update(state="C1 ONLY", side="Puts", level=pdl)
+    return out
+
+
+def _sa_detector():
+    st.markdown(esc("**🕯️ Money Candle detector — live** · "
+                    "Alexander's pattern, watched for you: Candle 1 "
+                    "closes beyond yesterday's high/low, Candle 2 "
+                    "holds, enter Candle 3 open. Line direction only."))
+    if not st.button("🕯️ Check Money Candle now", key="sa_mc_btn",
+                     type="primary"):
+        st.caption(esc("Tap to check the latest SPY 15m session — "
+                       "cached, so the Desk stays fast."))
+        return
+    _today = datetime.now(ET).date()
+    _bars = _bt_load("SPY", "15m",
+                     (_today - timedelta(days=10)).isoformat(),
+                     _today.isoformat())
+    _r = _sa_money_state(_bars)
+    if not _r:
+        st.caption(esc("No bars came back — try again shortly."))
+        return
+    try:
+        _closes, _forming = load_weekly_closes("SPY", False)
+        _done = _closes[:-1] if _forming and len(_closes) > 1 \
+            else _closes
+        _line_up = bool(_done) and _done[-1] > LG_DOWN_KILL
+    except Exception:
+        _line_up = None
+    _side_ok = (_r["side"] == "Calls") == _line_up \
+        if _line_up is not None and _r["side"] else None
+    _verdict = {
+        "WAITING": "⏳ WAITING — no Money Candle yet. Patience "
+                   "is the position.",
+        "C1 ONLY": "👀 CANDLE 1 CLOSED BEYOND — one more hold "
+                   "candle, then Candle 3 open is the entry.",
+        "ENTER C3": "🕯️ MONEY CANDLE — C1 + C2 confirmed. Next "
+                    "candle open is the entry.",
+        "ENTERED": "🕯️ MONEY CANDLE FIRED — entry candle already "
+                   "opened; missed it? Re-entry is a break of the "
+                   "new high/low, same C1-C2-C3.",
+        "INVALIDATED": "✕ INVALIDATED — closed back through the "
+                       "level. Idea over, no revenge trade.",
+    }[_r["state"]]
+    _sa_card([
+        _verdict,
+        f"Session {_r['date'].strftime('%a %b %d')} · yesterday "
+        f"high {_r['pdh']:.2f} · yesterday low {_r['pdl']:.2f} · "
+        f"last close {_r['last']['close']:.2f}",
+        (f"Side: {_r['side']} beyond {_r['level']:.2f}"
+         + (" · ⭐ prime window 9:45–11:30 AM ET" if _r["prime"]
+            else "") if _r["side"] else
+         "Side: none yet — price is inside yesterday's range."),
+        (f"Weekly line {LG_DOWN_KILL:.2f}: "
+         f"{'UP — calls only' if _line_up else 'DOWN — puts only'}"
+         + ("" if _side_ok is None else
+            " · ✅ pattern agrees with the line" if _side_ok else
+            " · 🚫 pattern fights the line — SKIP IT")
+         if _line_up is not None else
+         f"Weekly line {LG_DOWN_KILL:.2f} — check the board."),
+        "Bank +50% / +100%, runner rides. Close back through "
+        "the level = out.",
+    ])
+    st.caption(esc("15m closes decide, not wicks. Education only — "
+                   "you place every order yourself."))
+
+
+def _sa_flip():
+    st.markdown(esc("**🔁 Line flip alert** — the whole Desk "
+                    "changes side on one number: the weekly close "
+                    f"vs {LG_DOWN_KILL:.2f}. Intraday pokes don't "
+                    "flip anything."))
+    if not st.button("🔁 Check the flip", key="sa_flip_btn",
+                     type="primary"):
+        st.caption(esc("Tap to see how far the flip is."))
+        return
+    try:
+        _closes, _forming = load_weekly_closes("SPY", False)
+    except Exception:
+        _closes, _forming = [], False
+    if not _closes:
+        st.caption(esc("Weekly closes didn't load — try again."))
+        return
+    _done = _closes[:-1] if _forming and len(_closes) > 1 \
+        else _closes
+    _last_done = _done[-1]
+    _up = _last_done > LG_DOWN_KILL
+    _forming_px = _closes[-1]
+    _need = LG_DOWN_KILL - _forming_px
+    _sa_card([
+        ("🟢🐂 LINE UP — CALLS ONLY" if _up else
+         "🔴🐻 LINE DOWN — PUTS ONLY"),
+        f"Last weekly close {_last_done:.2f} vs line "
+        f"{LG_DOWN_KILL:.2f}.",
+        f"This week so far: {_forming_px:.2f} — "
+        + (f"needs a Friday close {abs(_need):.2f} pts "
+           f"{'higher' if _need > 0 else 'lower'} to flip."
+           if (_forming_px > LG_DOWN_KILL) == _up else
+           "already across the line — if Friday closes here, "
+           "THE LINE FLIPS and the side changes."),
+        "Until that Friday close prints, trade the current side "
+        "only. No hedging, no guessing the flip early.",
+    ])
+    _s = _pt_state()
+    _on = st.toggle("🔔 Alert me on a flip (in-app + Muse ping)",
+                    value=bool(_s.get("flip_alert")),
+                    key="sa_flip_toggle")
+    if _on != bool(_s.get("flip_alert")):
+        _s["flip_alert"] = bool(_on)
+        _pt_save(_s)
+    st.caption(esc("In-app check lives here; for a ping while you "
+                   "sleep or work, give your Muse the prompt in "
+                   "⚡ Muse inside — it watches the Friday close "
+                   "for you."))
+
+
+def _sa_confidence():
+    st.markdown(esc("**🌱 Confidence mode** — one decision at a "
+                    "time. Answer honestly; the Desk does the "
+                    "thinking, you just tap."))
+    _qs = [
+        ("Which way is the weekly line?",
+         ["Up — calls only", "Down — puts only", "I don't know"]),
+        ("Has the Money Candle trigger fired (C1 beyond, C2 holds)?",
+         ["Yes", "Not yet"]),
+        ("Is this inside your budget — money you can afford to lose?",
+         ["Yes, 1 contract fits", "No / not sure"]),
+        ("Do you know your exit before entering?",
+         ["Yes — close back through = out, bank +50/+100",
+          "Not yet"]),
+    ]
+    _i = int(st.session_state.get("sa_conf_i", 0))
+    _ans = st.session_state.setdefault("sa_conf_ans", [])
+    if _i >= len(_qs):
+        _ready = (_ans[0] != "I don't know" and _ans[1] == "Yes"
+                  and _ans[2].startswith("Yes")
+                  and _ans[3].startswith("Yes"))
+        _sa_card([
+            "✅ READY — every box is honest. Small size, ladder "
+            "banks, timer on candle closes. You've got this."
+            if _ready else
+            "⏳ NOT YET — and that's a good answer. Waiting is a "
+            "position. Paper-trade it or check back at the next "
+            "candle close.",
+            "One line, one direction, and patience.",
+        ])
+        if st.button("↺ Start over", key="sa_conf_reset"):
+            st.session_state["sa_conf_i"] = 0
+            st.session_state["sa_conf_ans"] = []
+            st.rerun()
+        return
+    st.progress(_i / len(_qs),
+                text=f"Decision {_i + 1} of {len(_qs)}")
+    _q, _opts = _qs[_i]
+    st.markdown(esc(f"### {_q}"))
+    for _j, _o in enumerate(_opts):
+        if st.button(_o, key=f"sa_conf_{_i}_{_j}",
+                     use_container_width=True):
+            _ans.append(_o)
+            st.session_state["sa_conf_ans"] = _ans
+            st.session_state["sa_conf_i"] = _i + 1
+            st.rerun()
+
+
+def _sa_graduation():
+    st.markdown(esc("**🎓 Paper-to-real graduation** — size is "
+                    "earned by record, never by hope. Your paper "
+                    "trades decide when you level up."))
+    _p = _pt_state()["paper"]
+    _n = len(_p)
+    _disc = (round(100 * sum(len(e.get("kept", [])) for e in _p)
+                   / max(1, 6 * len(_p))) if _p else 0)
+    _net = sum(float(e.get("pnl") or 0) for e in _p)
+    _levels = [
+        ("🌱 Rookie", 0, 0, "Paper only. Learn the line, the "
+         "trigger, the ladder."),
+        ("📝 Paper proven", 10, 80, "10+ paper trades, 80%+ rules "
+         "kept → 1 real contract, smallest budget tier."),
+        ("🎓 Graduated", 25, 85, "25+ paper, 85%+ discipline, net "
+         "green → normal budget, ladder size."),
+        ("🔥 Desk regular", 50, 90, "50+ paper, 90%+ discipline → "
+         "press only beyond pivotal levels, adds ~30 DTE."),
+    ]
+    _cur = 0
+    for _i, (_nm, _need_n, _need_d, _txt) in enumerate(_levels):
+        _ok = _n >= _need_n and _disc >= _need_d \
+            and (_i < 2 or _net >= 0)
+        if _ok:
+            _cur = _i
+        st.markdown(esc(f"{'✅' if _ok else '⬜'} **{_nm}** — "
+                        f"{_txt}"))
+    _sa_card([
+        f"You are here: {_levels[_cur][0]}",
+        f"Paper trades {_n} · discipline {_disc}% · paper net "
+        f"${_net:+,.0f}",
+        ("Next level: " + _levels[_cur + 1][3]
+         if _cur + 1 < len(_levels) else
+         "Top level — protect the record that earned it."),
+    ])
+    st.caption(esc("Paper trades save in Pro Tools → Paper trade "
+                   "and straight from the chart. Education only."))
+
+
+def _sa_claude():
+    st.markdown(esc("**⚡ Muse inside the Desk** — this app "
+                    "shows the line; your own Muse watches it "
+                    "with you between sessions. Pick a job, copy "
+                    "the prompt, paste it to your Muse."))
+    _job = st.segmented_control(
+        "Job", ["🔔 Flip + trigger alerts", "📓 Journal coach",
+                "🔍 Research check", "🛠️ Build me a tool"],
+        default="🔔 Flip + trigger alerts", key="sa_cl_job")
+    _prompts = {
+        "🔔 Flip + trigger alerts":
+            "Watch SPY for me: alert me if the weekly close "
+            f"crosses {LG_DOWN_KILL:.2f} (line flip), and during "
+            "market hours if a Money Candle fires in the line "
+            "direction (15m Candle 1 closes beyond PDH/PDL, "
+            "Candle 2 holds). Prime window 9:45-11:30 AM ET. "
+            "Never place trades — just ping me with the level, "
+            "side and invalidation.",
+        "📓 Journal coach":
+            "Be my trading journal coach. After each trade I "
+            "tell you: side, trigger, entry, exit, rules kept or "
+            "broken. Keep my record, name my most-broken rule "
+            "weekly, and give me one lesson — devil's advocate, "
+            "no hype.",
+        "🔍 Research check":
+            "Research this ticker/headline for me in plain "
+            "English, then devil's-advocate it: strongest case "
+            "for, strongest case against, and whether it changes "
+            "the weekly line of least resistance or is just noise.",
+        "🛠️ Build me a tool":
+            "Build me a small trading tool for how I trade: one "
+            "line of least resistance, Money Candle entries, "
+            "bank ladder +50%/+100% with a runner. Simple, "
+            "mobile-first, fast. Show me before you ship it.",
+    }
+    st.code(_prompts.get(_job, ""), language=None)
+    st.markdown(esc("No Muse yet? Join at **muse.ai/join**, "
+                    "redeem code **P35XPG** in Settings within 48 "
+                    "hours — you both get 1 billion tokens."))
+    st.caption(esc("Muse never places trades. Entries and exits "
+                   "stay your call — it keeps you honest to the "
+                   "line."))
+
+
+def _sa_mistakes():
+    st.markdown(esc("**⏪ Replay my mistakes** — your broken rule "
+                    "points at the exact lesson. No shame, just "
+                    "film study: one lesson, notebook closed."))
+    _p = _pt_state()["paper"]
+    _broken = {}
+    for _e in _p:
+        for _r in _PT_RULES:
+            if _r not in (_e.get("kept") or []):
+                _broken[_r] = _broken.get(_r, 0) + 1
+    if _broken:
+        _worst = max(_broken, key=_broken.get)
+        st.markdown(esc(f"Your most-broken rule: **{_worst}** "
+                        f"({_broken[_worst]}× in {_p.__len__()} "
+                        f"paper trades)."))
+        _pick = st.selectbox(
+            "Replay this mistake", sorted(_broken,
+                                          key=lambda r: -_broken[r]),
+            key="sa_mist_pick")
+    else:
+        st.caption(esc("No broken rules on record yet — pick a "
+                       "classic mistake to study before it costs "
+                       "you."))
+        _pick = st.selectbox("Study this mistake", _PT_RULES,
+                             key="sa_mist_pick")
+    _sa_card([f"🎓 {_pick}", _SA_LESSONS[_pick],
+              "Now replay a past session candle by candle and "
+              "call it before it happens."])
+    def _go_replay():
+        st.session_state["app_view"] = "🛠️ Pro Tools"
+        st.session_state["pt_tool"] = "⏪ Replay"
+        st.session_state["_pt_open"] = True
+        st.session_state["_pt_rp_on"] = True
+    st.button("⏪ Replay it in Pro Tools", key="sa_mist_go",
+              type="primary", on_click=_go_replay)
+
+
+def _set_apart():
+    st.subheader("✨ Set Apart — only on this Desk")
+    st.caption(esc("Six things built Alexander's way. Pick one — "
+                   "only that tool loads, so the Desk stays fast."))
+    _pt_css()
+    _tool = st.segmented_control("Set Apart tool", _SA_TOOLS,
+                                 default=_SA_TOOLS[0],
+                                 key="sa_tool")
+    if _tool == _SA_TOOLS[0]:
+        _sa_detector()
+    elif _tool == _SA_TOOLS[1]:
+        _sa_flip()
+    elif _tool == _SA_TOOLS[2]:
+        _sa_confidence()
+    elif _tool == _SA_TOOLS[3]:
+        _sa_graduation()
+    elif _tool == _SA_TOOLS[4]:
+        _sa_claude()
+    elif _tool == _SA_TOOLS[5]:
+        _sa_mistakes()
+    st.caption(esc("Education only — not financial advice. "
+                   "One line, one direction, and patience."))
+
+
 def _pro_tools(auto_open=False):
     st.subheader("🛠️ Pro Tools — heatmap, sizing, replay & more")
     st.caption(esc("Ten tools that make the Desk worth it. "
@@ -15631,6 +16006,8 @@ elif st.session_state.get("app_view") == "📚 Education":
     st.markdown("**📈 The Thompson Trading Desk — 📚 Education**")
 elif st.session_state.get("app_view") == "🛠️ Pro Tools":
     st.markdown("**📈 The Thompson Trading Desk — 🛠️ Pro Tools**")
+elif st.session_state.get("app_view") == "✨ Set Apart":
+    st.markdown("**📈 The Thompson Trading Desk — ✨ Set Apart**")
 else:
     st.title("📈 The Thompson Trading Desk")
     st.caption("Trade the line of least resistance.")
@@ -15651,7 +16028,7 @@ st.session_state.setdefault("sym_raw", "SPY")
 # phone's first screen to the round. The stored value is mirrored to
 # a plain key (sym_saved) so the desk gets its symbol back verbatim
 # when he flips back, even if the unrendered widget's state lapses.
-if st.session_state.get("app_view") in ("🎮 Trade Simulator", "🔍 Stock Screener", "📚 Education", "🛠️ Pro Tools"):
+if st.session_state.get("app_view") in ("🎮 Trade Simulator", "🔍 Stock Screener", "📚 Education", "🛠️ Pro Tools", "✨ Set Apart"):
     _sym_typed = st.session_state["sym_raw"]
 else:
     _sym_typed = st.text_input("Symbol — any stock, ETF, or crypto (SPY is home; try QQQ, AAPL, BTC, ETH, SOL)",
@@ -15678,7 +16055,7 @@ _lg_fill_sync_to_browser()
 # ---- view switch (2026-11-07): the Trade Simulator gets
 # its own tab, so its board, banner, chart and buttons sit together
 # as one screen apart from the live desk's long scrolling page.
-_VIEW = st.segmented_control("View", ["📈 Live Desk", "🤖 Ask the Desk", "🛠️ Pro Tools", "📚 Education", "💼 Ticker & Positions"],
+_VIEW = st.segmented_control("View", ["📈 Live Desk", "🤖 Ask the Desk", "🛠️ Pro Tools", "✨ Set Apart", "📚 Education", "💼 Ticker & Positions"],
                              default="📈 Live Desk", key="app_view",
                              label_visibility="collapsed")
 # query params seed only; auto-sync removed (rerun cost)
@@ -15716,6 +16093,10 @@ if _VIEW == "🤖 Ask the Desk":
     st.stop()
 if _VIEW == "🛠️ Pro Tools":
     _pro_tools(auto_open=True)
+    _muse_supercharge()
+    st.stop()
+if _VIEW == "✨ Set Apart":
+    _set_apart()
     _muse_supercharge()
     st.stop()
 if _VIEW == "📚 Education":
