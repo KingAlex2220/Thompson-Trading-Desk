@@ -10153,7 +10153,7 @@ def _v3_sr_layer(sr_values):
             "color": {"field": "kind", "type": "nominal",
                       "scale": {"domain": ["Support", "Resistance"],
                                 "range": ["#EF5350", "#26A69A"]},
-                      "legend": {"title": "First 15m candle · open/close"}},
+                      "legend": None},
             "tooltip": [{"field": "kind"}, {"field": "level", "title": "Price"}]},
     }
 
@@ -10258,6 +10258,45 @@ def _tv_sparse_date_axis(df):
     return ax
 
 
+def _tv_sparse_time_axis(df, field="time", max_labels=5):
+    """Clean TV-style bottom axis for 15m bars: at most ~5 short
+    labels spread across the tape, never one label per bar. The
+    15m spec used to leave the x axis at Vega's default, so all
+    ~130 bar labels (5 sessions x 26 bars) piled up in a scribble
+    under the candles on the phone (Alexander screenshot
+    2027-01-01, My Position / Ticker chart). Bar labels are short
+    ISO bar labels ("2026-12-31 15:45") sort chronologically as
+    ordinal strings — "Dec 31 9:30 AM" / "01/01" labels sorted
+    lexicographically and threw bars out of order — and the axis
+    slices them to "12-31 15:45" so five fit a phone width. The
+    full bar time still shows in the tap tooltip."""
+    vals = []
+    try:
+        labels = [str(x) for x in df[field].tolist()]
+        n = len(labels)
+        if n:
+            k = max(2, min(max_labels, n))
+            idx = sorted(set(round(i * (n - 1) / (k - 1))
+                             for i in range(k))) if n > k else list(range(n))
+            seen = set()
+            for i in idx:
+                if labels[i] not in seen:
+                    seen.add(labels[i])
+                    vals.append(labels[i])
+    except Exception:
+        vals = []
+    ax = {"labels": True, "ticks": True, "title": None,
+          "labelAngle": 0, "labelOverlap": "greedy",
+          "labelFontSize": 11, "labelColor": "#787B86",
+          "labelFlush": True, "labelLimit": 72,
+          "tickColor": "#2A2E39", "grid": False}
+    if vals:
+        ax["values"] = vals
+        if len(vals[0]) > 11:  # ISO bar label -> show MM-DD HH:MM
+            ax["labelExpr"] = "slice(datum.value, 5)"
+    return ax
+
+
 def _tv_price_scale_axis(df):
     """Explicit tight price domain + right axis, exactly like the
     clean 15m chart. Without this, Vega unions the bar/MA layers
@@ -10356,7 +10395,7 @@ def _v3_chart_df_15m(bars15):
     rows = []
     for b in bars15:
         dt = b.get("dt")
-        label = dt.strftime("%b %-d %-I:%M %p") if dt is not None else str(b["date"])
+        label = dt.strftime("%Y-%m-%d %H:%M") if dt is not None else str(b["date"])
         day = dt.date().isoformat() if dt is not None else str(b["date"])
         rows.append({"time": label, "day": day, "open": b["open"], "high": b["high"],
                      "low": b["low"], "close": b["close"], "volume": b.get("volume") or 0})
@@ -10372,11 +10411,15 @@ def _v3_candle_spec_15m(df=None, show_sr=True, force_volume=False):
     resistance line at the higher, drawn across the rest of that day.
     force_volume (v3.3) puts the panel under the VIX chart too,
     whose bars report zero volume."""
+    _pscale, _paxis = _tv_price_scale_axis(df)
+    _has_vol = _v3_has_volume(df) or force_volume
     layers = [
         {"mark": {"type": "rule", "size": 1, "opacity": 0.7},
          "encoding": {
-             "x": {"field": "time", "type": "ordinal", "title": None},
-             "y": {"field": "low", "type": "quantitative", "scale": {"zero": False}, "title": None},
+             "x": {"field": "time", "type": "ordinal", "title": None,
+                   "axis": {"labels": False, "ticks": False, "grid": False} if _has_vol else _tv_sparse_time_axis(df)},
+             "y": {"field": "low", "type": "quantitative", "scale": _pscale, "title": None,
+                   "axis": _paxis},
              "y2": {"field": "high"},
              "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"}, "value": "#EF5350"}}},
         {"mark": {"type": "bar", "size": 9, "cornerRadius": 2},
@@ -10384,7 +10427,7 @@ def _v3_candle_spec_15m(df=None, show_sr=True, force_volume=False):
                        {"calculate": "min(datum.open, datum.close)", "as": "bodyBottom"}],
          "encoding": {
              "x": {"field": "time", "type": "ordinal"},
-             "y": {"field": "bodyTop", "type": "quantitative"},
+             "y": {"field": "bodyTop", "type": "quantitative", "scale": _pscale},
              "y2": {"field": "bodyBottom"},
              "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"}, "value": "#EF5350"},
              "tooltip": [{"field": "time", "title": "Bar"}, {"field": "open"}, {"field": "high"},
@@ -10396,11 +10439,11 @@ def _v3_candle_spec_15m(df=None, show_sr=True, force_volume=False):
             layers.append(_v3_sr_layer(sr_values))
     _tvp, _tvl = _tv_crosshair("time")
     layers = layers + _tvl
-    if _v3_has_volume(df) or force_volume:
+    if _has_vol:
         return {"background": "#131722", "config": _v3_chart_config(), "padding": {"left": 2, "right": 68, "top": 6, "bottom": 26},
                 "resolve": {"scale": {"x": "shared", "y": "independent"}},
                 "vconcat": [{"height": 310, "width": "container", "layer": layers},
-                            _v3_volume_panel("time", vmax=_v3_max_volume(df))]}
+                            _v3_volume_panel("time", vmax=_v3_max_volume(df), x_axis=_tv_sparse_time_axis(df))]}
     return {"height": 440, "background": "#131722", "padding": {"left": 2, "right": 68, "top": 6, "bottom": 26},
             "config": _v3_chart_config(), "layer": layers}
 
@@ -11543,7 +11586,8 @@ def _v3_render_view():
         vix15, _vix_spot = _v3_load_15m("^VIX")
         if vix15:
             vdf = _v3_chart_df_15m(vix15)
-            st.vega_lite_chart(vdf, _v3_candle_spec_15m(vdf, show_sr=False, force_volume=True), width="stretch")
+            _tv_ohlc_legend("VIX", vdf, "15m")
+            _tv_render_chart(vdf, _v3_candle_spec_15m(vdf, show_sr=False, force_volume=True))
             st.caption("15-minute candles, last 5 trading days, regular session (9:30am–4:00pm ET) · volume bars below · "
                        f"updated {datetime.now(ET).strftime('%-I:%M %p ET')}. Data: Yahoo Finance.")
         else:
@@ -17733,7 +17777,7 @@ tick(); setInterval(tick, 1000);
         st.caption(esc("Advisory only — the contracts box is a planning figure. This card never places, sizes or exits a real order; entries and exits are always your manual call."))
 
 # ---- SPY candlestick chart with the lines — LIVE (auto-refreshes every minute) ----
-def _candle_spec(pdh_, pdl_, stretch_lv=None, gov_lv=None):
+def _candle_spec(pdh_, pdl_, stretch_lv=None, gov_lv=None, df=None):
     _tvp, _tvl = _tv_crosshair("time")
     _spec = {
         "height": 440,
@@ -17743,7 +17787,8 @@ def _candle_spec(pdh_, pdl_, stretch_lv=None, gov_lv=None):
         "layer": [
             {"mark": {"type": "rule", "size": 1},
              "encoding": {
-                 "x": {"field": "time", "type": "ordinal", "title": None},
+                 "x": {"field": "time", "type": "ordinal", "title": None,
+                       "axis": _tv_sparse_time_axis(df, max_labels=6)},
                  "y": {"field": "low", "type": "quantitative", "scale": {"zero": False}, "title": SYM},
                  "y2": {"field": "high"},
                  "color": {"condition": {"test": "datum.close >= datum.open", "value": "#26A69A"}, "value": "#EF5350"}}},
@@ -17868,7 +17913,7 @@ def _live_chart():
         st.caption(esc(f"Yesterday high {f_pdh:.2f} (gold line) · Yesterday low {f_pdl:.2f} (blue line)"
                    + (f" · governing line {LG_DOWN_KILL:.2f} (dashed amber)" if IS_SPY else "")
                    + " · tap any candle to see its open, high, low and close."))
-        _tv_render_chart(cdf, _candle_spec(f_pdh, f_pdl, _stretch_lv, gov_lv=(LG_DOWN_KILL if IS_SPY else (f_pdh + f_pdl) / 2.0)))
+        _tv_render_chart(cdf, _candle_spec(f_pdh, f_pdl, _stretch_lv, gov_lv=(LG_DOWN_KILL if IS_SPY else (f_pdh + f_pdl) / 2.0), df=cdf))
         _tv_bottom_pills("tv_live_tf")
     except Exception:
         fallback_df = pd.DataFrame({
