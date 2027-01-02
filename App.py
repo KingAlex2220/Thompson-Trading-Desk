@@ -14829,7 +14829,7 @@ _PT_RULES = ["Line direction only", "Waited for trigger",
 def _pt_state():
     ss = st.session_state
     if "_pt_state" not in ss:
-        ss["_pt_state"] = {"alerts": [], "paper": [], "board": [], "chart_paper": []}
+        ss["_pt_state"] = {"alerts": [], "paper": [], "board": [], "chart_paper": [], "elevate": {}}
     if not ss.get("_pt_ls_done"):
         ss["_pt_ls_tries"] = ss.get("_pt_ls_tries", 0) + 1
         if ss["_pt_ls_tries"] > 5:
@@ -14852,6 +14852,8 @@ def _pt_state():
                                     ss["_pt_state"][_k] = _d[_k]
                             if isinstance(_d.get("flip_alert"), bool):
                                 ss["_pt_state"]["flip_alert"] = _d["flip_alert"]
+                            if isinstance(_d.get("elevate"), dict):
+                                ss["_pt_state"]["elevate"] = _d["elevate"]
                     except Exception:
                         pass
     return ss["_pt_state"]
@@ -16107,7 +16109,10 @@ def _chart_paper(sym, tf, price, ctx):
 # selected tool renders, nothing fetches until its button is tapped.
 _SA_TOOLS = ["🕯️ Money Candle detector", "🔁 Line flip alert",
              "🌱 Confidence mode", "🎓 Paper graduation",
-             "⚡ Muse inside", "⏪ Replay my mistakes"]
+             "⚡ Muse inside", "⏪ Replay my mistakes",
+             "⚠️ Gap-risk card", "🌡️ Premium meter",
+             "🔒 One-trade lock", "📓 Journal coach",
+             "🔔 Level alerts"]
 _SA_LESSONS = {
     "Line direction only": "Step 1 — find the line first. Weekly "
         "close vs the line picks your only side; the other side "
@@ -16454,9 +16459,531 @@ def _sa_mistakes():
               type="primary", on_click=_go_replay)
 
 
+
+# ================= ELEVATE 5 (Alexander, 2027-01-02) =================
+# Gap-risk, premium meter, one-trade lock, journal coach and level
+# alerts to Muse. All lazy: no fetch until a button is tapped, and
+# device state rides the existing Pro Tools localStorage. Context and
+# discipline only -- the weekly line still decides direction, and the
+# app never places or blocks a broker order.
+def _elevate_state():
+    _s = _pt_state()
+    _e = _s.get("elevate")
+    if not isinstance(_e, dict):
+        _e = {}
+        _s["elevate"] = _e
+    if not isinstance(_e.get("one_trade"), dict):
+        _e["one_trade"] = {}
+    if not isinstance(_e.get("journal"), list):
+        _e["journal"] = []
+    return _s, _e
+
+
+def _elevate_line_up():
+    try:
+        _closes, _forming = load_weekly_closes("SPY", False)
+        _done = _closes[:-1] if _forming and len(_closes) > 1 else _closes
+        if _done:
+            return bool(_done[-1] > LG_DOWN_KILL), float(_done[-1])
+    except Exception:
+        pass
+    return None, None
+
+
+def _elevate_gap():
+    st.markdown(esc("**⚠️ Gap-risk card — next session** · "
+                    "overnight shock check before the open. "
+                    "Context only: the weekly line decides the "
+                    "side, this decides how careful the entry "
+                    "has to be."))
+    if not st.button("⚠️ Check gap risk", key="el_gap_btn",
+                     type="primary"):
+        st.caption(esc("Tap before the open — cached cross-asset "
+                       "moves and headlines, no futures guesswork."))
+        return
+    _data = _macro_load()
+    if not _data:
+        st.caption(esc("Cross-asset feed unavailable right now — "
+                       "use the board, PDH/PDL and your timer."))
+        return
+    try:
+        _headlines, _ok = _v3_load_market_headlines()
+    except Exception:
+        _headlines = []
+    _event = None
+    for _h in _headlines[:8]:
+        _title = str(_h.get("title") or "")
+        if any(_w in _title.lower() for _w in _MACRO_EVENT_WORDS):
+            _event = _title
+            break
+    def _pct(_sym):
+        _got = _data.get(_sym)
+        return _got[1] if _got else None
+    _spy, _vix, _oil = _pct("SPY"), _pct("^VIX"), _pct("USO")
+    _gold, _dollar, _btc = _pct("GLD"), _pct("UUP"), _pct("BTC-USD")
+    _score, _why = 0, []
+    if _event:
+        _score += 2
+        _why.append("event headline live")
+    if _vix is not None and abs(_vix) >= 10:
+        _score += 2
+        _why.append(f"VIX {_vix:+.1f}%")
+    elif _vix is not None and abs(_vix) >= 5:
+        _score += 1
+        _why.append(f"VIX {_vix:+.1f}%")
+    if _oil is not None and abs(_oil) >= 2:
+        _score += 1
+        _why.append(f"oil {_oil:+.1f}%")
+    if _spy is not None and abs(_spy) >= 1:
+        _score += 1
+        _why.append(f"SPY {_spy:+.1f}% last session")
+    if _gold is not None and abs(_gold) >= 1.5:
+        _score += 1
+        _why.append(f"gold {_gold:+.1f}%")
+    _down = sum([bool(_spy is not None and _spy < 0),
+                 bool(_vix is not None and _vix > 0),
+                 bool(_oil is not None and _oil > 0),
+                 bool(_btc is not None and _btc < 0)])
+    _up = sum([bool(_spy is not None and _spy > 0),
+               bool(_vix is not None and _vix < 0),
+               bool(_oil is not None and _oil < 0),
+               bool(_btc is not None and _btc > 0)])
+    _risk_dir = ("DOWNSIDE" if _down > _up else
+                 "UPSIDE" if _up > _down else "MIXED")
+    _level = ("🔴 HIGH" if _score >= 4 else
+              "🟠 ELEVATED" if _score >= 2 else
+              "🟢 LOW")
+    _line_up, _last_close = _elevate_line_up()
+    _today = datetime.now(ET).date()
+    _bars = _bt_load("SPY", "15m",
+                     (_today - timedelta(days=10)).isoformat(),
+                     _today.isoformat())
+    _days = {}
+    for _b in _bars or []:
+        _days.setdefault(_b["date"], []).append(_b)
+    _latest = _days[sorted(_days)[-1]] if _days else []
+    _money = ({"pdh": max(_b["high"] for _b in _latest),
+               "pdl": min(_b["low"] for _b in _latest),
+               "last": _latest[-1]} if _latest else None)
+    _lines = [
+        f"{_level} GAP RISK — {_risk_dir} pressure into the open",
+        ("Why: " + " · ".join(_why) if _why else
+         "Why: no outsized cross-asset move or event headline "
+         "flagged in the latest cached read."),
+    ]
+    if _event:
+        _lines.append(f"Event watch: {_event}")
+    if _line_up is not None:
+        _lines.append(
+            f"Weekly line {LG_DOWN_KILL:.2f}: "
+            f"{'UP — calls only' if _line_up else 'DOWN — puts only'}"
+            f" (last weekly close {_last_close:.2f}). "
+            "A gap never flips the side by itself.")
+    if _money:
+        _lines.append(
+            f"Levels: PDH {_money['pdh']:.2f} · "
+            f"PDL {_money['pdl']:.2f} · last close "
+            f"{_money['last']['close']:.2f}.")
+    _lines += [
+        "Plan: do not chase the first candle. Wait for the Money "
+        "Candle (C1 closes beyond, C2 holds, enter C3 open), "
+        "prime window 9:45–11:30 AM ET.",
+        "If premium is rich, size down or skip — a gap through "
+        "your level is information, not an invitation to overpay.",
+    ]
+    _sa_card(_lines)
+    st.caption(esc("Built from cached SPY/VIX/oil/gold/dollar/"
+                   "Bitcoin moves and headlines — not a futures "
+                   "quote and not a prediction. Education only."))
+
+
+def _elevate_premium():
+    st.markdown(esc("**🌡️ Premium meter — rich or cheap?** · "
+                    "reads the delayed SPY chain in the magnet "
+                    "zone so you know if you are overpaying "
+                    "before you size up."))
+    _c1, _c2, _c3 = st.columns(3)
+    _side = _c1.segmented_control("Direction", ["Puts", "Calls"],
+                                  default="Puts", key="el_pm_side")
+    _when = _c2.segmented_control("Expiry", ["This Friday",
+                                             "Next Friday"],
+                                  default="This Friday",
+                                  key="el_pm_exp")
+    _budget = _c3.number_input("Budget ($)", min_value=25,
+                               value=230, step=25,
+                               key="el_pm_budget")
+    if not st.button("🌡️ Read the premium", key="el_pm_btn",
+                     type="primary"):
+        st.caption(esc("Tap Load — one cached delayed-chain call. "
+                       "Confirm live premium at your broker."))
+        return
+    _spot_got = _pt_spark("SPY").get("SPY")
+    if not _spot_got:
+        st.caption(esc("SPY spot unavailable right now."))
+        return
+    _spot = float(_spot_got[0])
+    _today = datetime.now(ET).date()
+    _fri = _today + timedelta(days=(4 - _today.weekday()) % 7)
+    if _when == "Next Friday" or _fri == _today:
+        _fri += timedelta(days=7)
+    _fri = _lg_business_day_on_or_before(_fri)
+    _rows = load_chain(_fri.isoformat(),
+                       "put" if _side == "Puts" else "call", _spot)
+    _dte = max((_fri - _today).days, 1)
+    _zone = [_r for _r in _rows
+             if 7 <= float(_r.get("OTM") or 0) <= 10
+             and float(_r.get("Ask") or 0) > 0]
+    if not _zone:
+        _vix_got = _macro_load().get("^VIX")
+        if _vix_got:
+            _vix_px, _vix_pct = _vix_got
+            _verdict = ("🔴 VERY RICH — VIX is screaming; do not "
+                        "chase" if _vix_px >= 30 else
+                        "🟠 RICH — elevated fear premium; size down"
+                        if _vix_px >= 22 else
+                        "🟡 FAIR — normal fear premium"
+                        if _vix_px >= 15 else
+                        "🟢 CHEAP — calm premium")
+            _exp_move = _spot * (_vix_px / 100) * math.sqrt(_dte / 365)
+            _sa_card([
+                _verdict + " (VIX fallback)",
+                f"Delayed chain had no priced 7–10 pt contracts, "
+                f"so this reads VIX {_vix_px:.1f}"
+                + (f" ({_vix_pct:+.1f}%)" if _vix_pct is not None
+                   else "") + f" against SPY {_spot:.2f}.",
+                f"Options-implied move to {_fri.strftime('%a %b %d')} "
+                f"about ±{_exp_move:.1f} pts.",
+                "Re-read the meter after the open for the real "
+                "chain. Rich premium = smaller, later, only on "
+                "evidence.",
+            ])
+        else:
+            st.caption(esc("No priced contracts in the 7–10 pt "
+                           "magnet zone and no VIX read right now "
+                           "— never force it."))
+        return
+    _asks = sorted(float(_r["Ask"]) for _r in _zone)
+    _med_ask = _asks[len(_asks) // 2]
+    _spreads = []
+    _ivs = []
+    for _r in _zone:
+        _bid, _ask = float(_r.get("Bid") or 0), float(_r["Ask"])
+        if _bid > 0 and _ask > _bid:
+            _spreads.append((_ask - _bid) / ((_ask + _bid) / 2) * 100)
+        _iv = _lg_implied_vol(_ask, _spot, float(_r["Strike"]),
+                              _side == "Calls", _dte)
+        if _iv:
+            _ivs.append(_iv * 100)
+    _med_spread = (sorted(_spreads)[len(_spreads) // 2]
+                   if _spreads else None)
+    _med_iv = sorted(_ivs)[len(_ivs) // 2] if _ivs else None
+    if _med_iv is None:
+        _verdict = "⚪ UNREADABLE — chain too thin to judge"
+    elif _med_iv < 18:
+        _verdict = "🟢 CHEAP — premium is friendly"
+    elif _med_iv < 25:
+        _verdict = "🟡 FAIR — normal premium"
+    elif _med_iv < 35:
+        _verdict = "🟠 RICH — size down, demand the trigger"
+    else:
+        _verdict = "🔴 VERY RICH — do not chase; wait or skip"
+    if _med_spread is not None and _med_spread > 30:
+        _verdict += " · wide spreads make it worse"
+    _contracts = int(float(_budget) // (_med_ask * 100)) \
+        if _med_ask > 0 else 0
+    _expected = (_spot * (_med_iv / 100) * math.sqrt(_dte / 365)
+                 if _med_iv else None)
+    _sa_card([
+        _verdict,
+        f"SPY {_spot:.2f} · {_side} expiring "
+        f"{_fri.strftime('%a %b %d')} ({_dte} DTE) · "
+        f"{len(_zone)} contracts in the 7–10 pt zone.",
+        f"Median magnet ask ${_med_ask:.2f} "
+        f"(${_med_ask * 100:,.0f} per contract) · "
+        f"budget fits {_contracts} at that ask.",
+        (f"Median implied vol {_med_iv:.0f}% · options-implied "
+         f"move to expiry about ±{_expected:.1f} pts."
+         if _med_iv else "Implied vol unreadable from this chain."),
+        (f"Median bid/ask spread {_med_spread:.0f}% of mid — "
+         + ("tight enough to work." if _med_spread <= 20 else
+            "wide: use limit orders, never market.")
+         if _med_spread is not None else
+         "Spread unreadable — use limit orders."),
+        "Rich premium does not cancel the line. It changes size "
+        "and patience: smaller, later, only on evidence.",
+    ])
+    st.caption(esc("Delayed Nasdaq chain, model implied vol from "
+                   "real asks. Education only — confirm live at "
+                   "your broker."))
+
+
+def _elevate_one_trade():
+    st.markdown(esc("**🔒 One-trade-a-day lock** · Linda Raschke's "
+                    "challenge, built in: one trade, chosen "
+                    "well, then the notebook closes."))
+    _s, _e = _elevate_state()
+    _today = datetime.now(ET).date().isoformat()
+    _lock = _e["one_trade"]
+    if _lock.get("date") != _today:
+        _lock = {"date": _today, "armed": False, "used": False,
+                 "note": ""}
+        _e["one_trade"] = _lock
+    _paper_today = [x for x in _s.get("paper", [])
+                    if x.get("date") == _today]
+    if _lock.get("used"):
+        _sa_card([
+            "🔒 LOCKED — today's one trade is taken.",
+            _lock.get("note") or "No second trade. Film study, "
+            "journal, done.",
+            "One line, one direction, and patience. Tomorrow "
+            "is a new series entry.",
+        ])
+    elif _lock.get("armed"):
+        _sa_card([
+            "🎯 ARMED — one trade today, make it the best one.",
+            f"Paper trades saved today: {len(_paper_today)}. "
+            "Wait for line + Money Candle + budget, all three.",
+            "When you take it, tap the lock below. No revenge "
+            "trade, no boredom trade.",
+        ])
+    else:
+        _sa_card([
+            "🔓 Not armed for today.",
+            "Arm it before the open if today is a one-trade day.",
+        ])
+    _c1, _c2 = st.columns(2)
+    if _c1.button("🎯 Arm one-trade day", key="el_one_arm",
+                  disabled=bool(_lock.get("used"))):
+        _lock["armed"] = True
+        _pt_save(_s)
+        st.rerun()
+    if _c2.button("🔒 I took my one trade", key="el_one_used",
+                  type="primary",
+                  disabled=bool(_lock.get("used"))):
+        _lock["armed"] = True
+        _lock["used"] = True
+        _lock["note"] = st.session_state.get("el_one_note", "")
+        _pt_save(_s)
+        st.rerun()
+    st.text_input("Trade note (optional)", key="el_one_note",
+                  placeholder="SPY puts, Money Candle below PDL")
+    _confirm = st.checkbox("I understand resetting breaks the "
+                           "challenge", key="el_one_confirm")
+    if st.button("↺ Reset today's lock", key="el_one_reset",
+                 disabled=not _confirm):
+        _e["one_trade"] = {"date": _today, "armed": False,
+                           "used": False, "note": ""}
+        _pt_save(_s)
+        st.rerun()
+    st.caption(esc("Saved on this device. This is a discipline "
+                   "lock inside the Desk — it cannot block your "
+                   "broker, and that honesty is the point."))
+
+
+def _elevate_journal():
+    st.markdown(esc("**📓 Journal auto-coach** · write the trade "
+                    "down, the Desk grades the process: record, "
+                    "discipline, most-broken rule, one lesson."))
+    _s, _e = _elevate_state()
+    with st.form("el_journal_form"):
+        _c1, _c2, _c3 = st.columns(3)
+        _sym = _c1.text_input("Symbol", value="SPY",
+                              key="el_j_sym")
+        _side = _c2.selectbox("Side", ["Puts", "Calls"],
+                              key="el_j_side")
+        _n = _c3.number_input("Contracts", min_value=1, value=5,
+                              step=1, key="el_j_n")
+        _c4, _c5 = st.columns(2)
+        _entry = _c4.number_input("Entry premium ($)",
+                                  min_value=0.01, value=0.40,
+                                  step=0.05, key="el_j_entry")
+        _exit = _c5.number_input("Exit premium ($)",
+                                 min_value=0.0, value=0.60,
+                                 step=0.05, key="el_j_exit")
+        _kept = st.multiselect("Rules you kept", _PT_RULES,
+                               default=_PT_RULES, key="el_j_kept")
+        _lesson = st.text_input("One lesson", key="el_j_lesson",
+                                placeholder="Waited for C2 hold")
+        if st.form_submit_button("📓 Save journal entry"):
+            _pnl = (_exit - _entry) * 100 * int(_n)
+            _e["journal"] = (_e["journal"] + [{
+                "date": datetime.now(ET).date().isoformat(),
+                "sym": _pt_norm(_sym) or "SPY", "side": _side,
+                "n": int(_n), "entry": float(_entry),
+                "exit": float(_exit), "pnl": float(_pnl),
+                "kept": list(_kept),
+                "lesson": _lesson.strip()[:160]}])[-120:]
+            _pt_save(_s)
+            st.toast("Journal saved — coach updated below.",
+                     icon="📓")
+    _entries = list(_e["journal"]) + list(_s.get("paper", []))
+    if not _entries:
+        st.caption(esc("No entries yet — save one above or a paper "
+                       "trade in Pro Tools, and the coach grades "
+                       "the series, not one trade."))
+        return
+    _wins = [x for x in _entries if float(x.get("pnl") or 0) > 0]
+    _losses = [x for x in _entries if float(x.get("pnl") or 0) < 0]
+    _net = sum(float(x.get("pnl") or 0) for x in _entries)
+    _disc = round(100 * sum(len(x.get("kept", []))
+                            for x in _entries)
+                  / max(1, 6 * len(_entries)))
+    _broken = {}
+    for _x in _entries:
+        for _r in _PT_RULES:
+            if _r not in (_x.get("kept") or []):
+                _broken[_r] = _broken.get(_r, 0) + 1
+    _worst = max(_broken, key=_broken.get) if _broken else None
+    _avg_win = (sum(float(x["pnl"]) for x in _wins) / len(_wins)
+                if _wins else 0)
+    _avg_loss = (sum(float(x["pnl"]) for x in _losses)
+                 / len(_losses) if _losses else 0)
+    _sa_card([
+        f"📓 Series: {len(_entries)} entries · "
+        f"{len(_wins)}W/{len(_losses)}L · net ${_net:+,.0f}",
+        f"Discipline {_disc}% rules kept · average win "
+        f"${_avg_win:+,.0f} · average loss ${_avg_loss:+,.0f}",
+        (f"Most-broken rule: {_worst} ({_broken[_worst]}×). "
+         + _SA_LESSONS[_worst] if _worst else
+         "No broken rules on record. Protect that streak — "
+         "size follows record."),
+        "Coach's one lesson: judge the series, fix the "
+        "most-broken rule next, notebook closed.",
+    ])
+    _summary = (
+        f"My Thompson Desk journal: {len(_entries)} entries, "
+        f"{len(_wins)}W/{len(_losses)}L, net ${_net:+,.0f}, "
+        f"discipline {_disc}%"
+        + (f", most-broken rule {_worst} ({_broken[_worst]}x)"
+           if _worst else ", no broken rules")
+        + ". Coach me devil's-advocate style: one lesson, "
+          "what to fix next, no hype. Never place trades.")
+    st.caption(esc("Copy this to your Muse for the full "
+                   "journal-coach conversation:"))
+    st.code(_summary, language=None)
+    for _x in _entries[-6:][::-1]:
+        st.markdown(esc(
+            f"- {_x.get('date','')} {_x.get('sym','SPY')} "
+            f"{_x.get('side','')} ×{_x.get('n',1)} · "
+            f"${float(_x.get('pnl') or 0):+,.0f} · "
+            f"{len(_x.get('kept', []))}/6 rules"
+            + (f" · {_x['lesson']}" if _x.get("lesson") else "")))
+
+
+def _elevate_alerts():
+    st.markdown(esc("**🔔 Level alerts to Muse** · set the "
+                    "levels that matter, check them in-app, and "
+                    "copy one prompt so your Muse pings you "
+                    "while you sleep or work."))
+    _s, _e = _elevate_state()
+    _c1, _c2, _c3 = st.columns(3)
+    if _c1.button(f"🧭 Line {LG_DOWN_KILL:.2f}", key="el_al_line"):
+        st.session_state["el_al_sym"] = "SPY"
+        st.session_state["el_al_lvl"] = float(LG_DOWN_KILL)
+        st.session_state["el_al_note"] = "weekly line — flip watch"
+    if _c2.button("📉 PDL preset", key="el_al_pdl"):
+        _today = datetime.now(ET).date()
+        _money = _sa_money_state(_bt_load(
+            "SPY", "15m", (_today - timedelta(days=10)).isoformat(),
+            _today.isoformat()))
+        if _money:
+            st.session_state["el_al_sym"] = "SPY"
+            st.session_state["el_al_dir"] = "Below"
+            st.session_state["el_al_lvl"] = float(_money["pdl"])
+            st.session_state["el_al_note"] = "PDL — Money Candle watch"
+    if _c3.button("📈 PDH preset", key="el_al_pdh"):
+        _today = datetime.now(ET).date()
+        _money = _sa_money_state(_bt_load(
+            "SPY", "15m", (_today - timedelta(days=10)).isoformat(),
+            _today.isoformat()))
+        if _money:
+            st.session_state["el_al_sym"] = "SPY"
+            st.session_state["el_al_dir"] = "Above"
+            st.session_state["el_al_lvl"] = float(_money["pdh"])
+            st.session_state["el_al_note"] = "PDH — Money Candle watch"
+    with st.form("el_alert_form"):
+        _c1, _c2, _c3 = st.columns(3)
+        _sym = _c1.text_input("Symbol", value="SPY",
+                              key="el_al_sym")
+        _dir = _c2.selectbox("When price goes", ["Below", "Above"],
+                             key="el_al_dir")
+        _lvl = _c3.number_input("Level", min_value=0.0,
+                                value=float(LG_DOWN_KILL),
+                                step=0.5, key="el_al_lvl")
+        _note = st.text_input("Why this level matters",
+                              key="el_al_note",
+                              placeholder="invalidation / bank target")
+        if st.form_submit_button("🔔 Add level alert"):
+            _n = _pt_norm(_sym)
+            if _n and _lvl > 0:
+                _s["alerts"] = (_s["alerts"] + [{
+                    "sym": _n, "dir": _dir, "level": float(_lvl),
+                    "hit": False, "note": _note.strip()[:120],
+                    "kind": "level"}])[-20:]
+                _pt_save(_s)
+                st.toast(f"Alert set: {_n} {_dir.lower()} "
+                         f"{_lvl:.2f}", icon="🔔")
+    if not _s["alerts"]:
+        st.caption(esc("No alerts yet — start with the line, "
+                       "PDH/PDL, invalidation or a bank target."))
+        return
+    if st.button("🔔 Check alerts now", key="el_al_check",
+                 type="primary"):
+        _syms = ",".join(sorted({a["sym"] for a in _s["alerts"]}))
+        _data = _pt_spark(_syms)
+        for _a in _s["alerts"]:
+            _got = _data.get(_a["sym"])
+            if _got:
+                _a["last"] = _got[0]
+                _a["hit"] = (_got[0] >= _a["level"]
+                             if _a["dir"] == "Above"
+                             else _got[0] <= _a["level"])
+        _pt_save(_s)
+    for _i, _a in enumerate(_s["alerts"]):
+        _last = _a.get("last")
+        st.markdown(esc(
+            f"- **{_a['sym']}** {_a['dir'].lower()} "
+            f"**{float(_a['level']):.2f}**"
+            + (f" · last {_last:.2f}" if _last else "")
+            + (" · 🚨 **TRIGGERED**" if _a.get("hit")
+               else " · watching")
+            + (f" · {_a['note']}" if _a.get("note") else "")))
+        if st.button("✕ Remove", key=f"el_al_del_{_i}"):
+            _s["alerts"].pop(_i)
+            _pt_save(_s)
+            st.rerun()
+    _watch = "; ".join(
+        f"{a['sym']} {a['dir'].lower()} {float(a['level']):.2f}"
+        + (f" ({a['note']})" if a.get("note") else "")
+        for a in _s["alerts"])
+    st.caption(esc("Copy this to your Muse — the Desk checks "
+                   "in-app, Muse watches while you're away:"))
+    st.code("Watch these levels for me during market hours and "
+            "ping me the moment one triggers, with price, side "
+            "and invalidation: " + _watch + ". Weekly line "
+            f"{LG_DOWN_KILL:.2f} decides direction; Money Candle "
+            "prime window 9:45-11:30 AM ET. Never place trades.",
+            language=None)
+
+
+def _elevate_teaser():
+    """Compact Live Desk doorway to gap-risk + premium meter.
+    Renders buttons only -- nothing fetches until a tool opens."""
+    def _go(_tool):
+        st.session_state["app_view"] = "✨ Set Apart"
+        st.session_state["sa_tool"] = _tool
+    _c1, _c2 = st.columns(2)
+    _c1.button("⚠️ Gap-risk card", key="el_teaser_gap",
+               use_container_width=True,
+               on_click=_go, args=("⚠️ Gap-risk card",))
+    _c2.button("🌡️ Premium meter", key="el_teaser_premium",
+               use_container_width=True,
+               on_click=_go, args=("🌡️ Premium meter",))
+
+
 def _set_apart():
     st.subheader("✨ Set Apart — only on this Desk")
-    st.caption(esc("Six things built Alexander's way. Pick one — "
+    st.caption(esc("Eleven things built Alexander's way. Pick one — "
                    "only that tool loads, so the Desk stays fast."))
     _pt_css()
     _tool = st.segmented_control("Set Apart tool", _SA_TOOLS,
@@ -16474,6 +17001,16 @@ def _set_apart():
         _sa_claude()
     elif _tool == _SA_TOOLS[5]:
         _sa_mistakes()
+    elif _tool == _SA_TOOLS[6]:
+        _elevate_gap()
+    elif _tool == _SA_TOOLS[7]:
+        _elevate_premium()
+    elif _tool == _SA_TOOLS[8]:
+        _elevate_one_trade()
+    elif _tool == _SA_TOOLS[9]:
+        _elevate_journal()
+    elif _tool == _SA_TOOLS[10]:
+        _elevate_alerts()
     st.caption(esc("Education only — not financial advice. "
                    "One line, one direction, and patience."))
 
@@ -16664,6 +17201,7 @@ if _VIEW == "📚 Education":
 if _VIEW == "💼 Ticker & Positions":
     _v3_render_view()
     st.stop()
+_elevate_teaser()
 _macro_snapshot()
 # Speed pass (2026-12-11): warm every desk loader in parallel so
 # the board draws after the slowest single fetch, not the sum.
