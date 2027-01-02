@@ -10655,6 +10655,53 @@ def _v3_news_marquee_html(headlines):
     )
 
 
+
+def _pull_up_ticker(sym):
+    """Queue a ticker pull-up and redraw the WHOLE Desk.
+
+    Banner/scanner buttons live inside fragments: a tap there only
+    reruns the fragment, and the symbol box / view switch are
+    already on screen, so writing sym_raw/app_view directly never
+    moves the Desk (Alexander, 2027-01-02). Queue the symbol and
+    force an app-scope rerun; _apply_pull_pending() applies it at
+    the top of the next run, before those widgets render.
+    """
+    st.session_state["_pull_pending"] = sym
+    st.rerun(scope="app")
+
+
+def _banner_tap_row(positions, gainers, losers):
+    """Tappable chips under the black banner strip: positions first,
+    then top gainers/losers. The strip itself is scrolling text --
+    these real buttons are how a banner ticker gets pulled up on
+    the Desk (Alexander, 2027-01-02)."""
+    chips = []
+    for p in positions or []:
+        chips.append((p["ticker"], f"💼 {p['ticker']}"))
+    for g in gainers or []:
+        chips.append((g["symbol"],
+                      f"📈 {g['symbol']} {g['pct']:+.1f}%"))
+    for l in losers or []:
+        chips.append((l["symbol"],
+                      f"📉 {l['symbol']} {l['pct']:+.1f}%"))
+    seen, uniq = set(), []
+    for sym, label in chips:
+        if sym and sym not in seen:
+            seen.add(sym)
+            uniq.append((sym, label))
+    if not uniq:
+        return
+    st.caption("👆 Tap a ticker to pull it up on the Desk:")
+    for _i in range(0, len(uniq), 3):
+        _cols = st.columns(3)
+        for _col, (_sym, _label) in zip(_cols, uniq[_i:_i + 3]):
+            with _col:
+                if st.button(_label, use_container_width=True,
+                             key="banner_pull_" + re.sub(
+                                 r"[^A-Za-z0-9]", "_", _sym)):
+                    _pull_up_ticker(_sym)
+
+
 @st.fragment(run_every=1800)
 def _v3_render_banner():
     """The two ticker banners. Banner 1: positions first, then the
@@ -10695,6 +10742,7 @@ def _v3_render_banner():
     headlines, news_ok = _v3_load_market_headlines()
     st.subheader("Your positions and Market headlines")
     st.markdown(_v3_marquee_html(items), unsafe_allow_html=True)
+    _banner_tap_row(positions, gainers, losers)
     if headlines:
         st.markdown(_v3_news_marquee_html(headlines), unsafe_allow_html=True)
     elif not news_ok:
@@ -17413,6 +17461,32 @@ def _mc_scanner():
                                 f"({r['pct']:+.2f}%)",
                                 key=_key, use_container_width=True):
                             st.session_state["mc_detail"] = r["sym"]
+                            st.toast(f"🧭 {r['sym']} — direction & "
+                                     "what to buy, right below "
+                                     "the tiles.", icon="👇")
+        # Detail card directly under the tiles (Alexander,
+        # 2027-01-02): it used to render below every confirmed
+        # card, so tapping a tile looked like nothing happened.
+        _detail = st.session_state.get("mc_detail")
+        _drow = next((r for r in _tiles
+                      if r["sym"] == _detail), None)
+        if _drow is not None:
+            st.markdown(esc(f"**🧭 {_drow['sym']} — direction & "
+                            "what to buy** (same card as the "
+                            "heatmap tiles):"))
+            _up_d = _drow["side"] == "Calls"
+            _rows_d, _exp_d, _dte_d = _nb_generic_rows(
+                _drow["sym"], _drow["last"], _up_d)
+            _render_no_brainer(
+                _drow["sym"], _drow["last"], _up_d,
+                LG_DOWN_KILL if _drow["sym"] == "SPY"
+                else (_drow["pdh"] + _drow["pdl"]) / 2.0,
+                _drow["pdh"], _drow["pdl"], rows=_rows_d,
+                expiry=_exp_d, dte=_dte_d)
+            if st.button(f"📈 Pull {_drow['sym']} up on the Desk",
+                         key=f"mc_detail_pull_{_drow['sym']}",
+                         use_container_width=True):
+                _pull_up_ticker(_drow["sym"])
         _s, _e = _elevate_state()
         _seen = _e.get("mc_seen")
         if not isinstance(_seen, list):
@@ -17495,9 +17569,9 @@ def _mc_scanner():
                     "contract. Over budget or a dead chain = NO "
                     "TRADE. Bank +50% / +100%, runner rides.",
                 ])
-                st.button(f"📈 Pull {r['sym']} up on the Desk",
-                          key=f"mc_pull_{r['sym']}",
-                          on_click=_mc_pull_up, args=(r["sym"],))
+                if st.button(f"📈 Pull {r['sym']} up on the Desk",
+                             key=f"mc_pull_{r['sym']}"):
+                    _pull_up_ticker(r["sym"])
         else:
             st.markdown(esc(
                 "### ⏳ No confirmed Money Candle right now"))
@@ -17515,22 +17589,6 @@ def _mc_scanner():
                     f"{r['c1']['close']:.2f} beyond "
                     f"{r['level']:.2f} · last {r['last']:.2f} — "
                     "next 15m close decides."))
-        _detail = st.session_state.get("mc_detail")
-        _drow = next((r for r in _tiles
-                      if r["sym"] == _detail), None)
-        if _drow is not None:
-            st.markdown(esc(f"**🧭 {_drow['sym']} — direction & "
-                            "what to buy** (same card as the "
-                            "heatmap tiles):"))
-            _up_d = _drow["side"] == "Calls"
-            _rows_d, _exp_d, _dte_d = _nb_generic_rows(
-                _drow["sym"], _drow["last"], _up_d)
-            _render_no_brainer(
-                _drow["sym"], _drow["last"], _up_d,
-                LG_DOWN_KILL if _drow["sym"] == "SPY"
-                else (_drow["pdh"] + _drow["pdl"]) / 2.0,
-                _drow["pdh"], _drow["pdl"], rows=_rows_d,
-                expiry=_exp_d, dte=_dte_d)
         _watching = sum(1 for r in _rows if r["state"] == "WAITING")
         _invalid = sum(1 for r in _rows
                        if r["state"] == "INVALIDATED")
@@ -17721,6 +17779,14 @@ else:
 # (levels/triggers/targets live; contract calibration waits for that
 # symbol's own pattern study). Crypto sessions are UTC days (24/7 market).
 _smax_seed_query_params()
+# Banner/scanner tap pull-up (Alexander, 2027-01-02): applied
+# here, before the symbol box and view switch render, so the
+# Desk actually switches to the tapped ticker.
+_pull_pending = st.session_state.pop("_pull_pending", None)
+if _pull_pending:
+    st.session_state["sym_raw"] = _pull_pending
+    st.session_state["sym_saved"] = _pull_pending
+    st.session_state["app_view"] = "📈 Live Desk"
 if "sym_raw" not in st.session_state and st.session_state.get("sym_saved"):
     st.session_state["sym_raw"] = st.session_state["sym_saved"]
 st.session_state.setdefault("sym_raw", "SPY")
