@@ -2482,9 +2482,10 @@ def _chart_price(spot, roll):
 
 
 # ---------------- stock screener (2026-11-11) ----------------
-# A third view: a DISCOVERY screen for well-known US exchange-listed
-# companies (Nasdaq / NYSE / NYSE American — everything here trades
-# on thinkorswim; no OTC/pink-sheet names) priced for 100-share lots
+# A third view: a DISCOVERY screen for US companies — OPEN universe
+# (Alexander, 2027-01-02: the public Desk is open, not limited to one
+# broker's compatible list; exchange-listed names plus OTC names the
+# feeds return) priced for 100-share lots
 # inside a $500-$600 budget, with a catalyst on the calendar or in
 # the headlines, confirmed by the tape. Evidence only, like the
 # desk's study-mode surfaces: no buy/sell verdicts, no contract calls.
@@ -2615,11 +2616,12 @@ def _scr_yahoo_session():
 
 
 def _scr_universe_yahoo():
-    """FALLBACK universe (2026-11-11): Yahoo's own screener endpoint —
-    the one Yahoo's screener pages use — filtered server-side to
-    US-listed exchanges only (Nasdaq tiers NMS/NGM/NCM, NYSE NYQ,
-    NYSE American ASE; unfiltered, the same query returns OTC PNK
-    names, which this screen never shows) and to the $1–$6 band.
+    """OPEN universe (2027-01-02): Yahoo's own screener endpoint —
+    the one Yahoo's screener pages use — filtered server-side to US
+    exchanges INCLUDING OTC (Nasdaq tiers NMS/NGM/NCM, NYSE NYQ,
+    NYSE American ASE, Arca PCX, BATS BTS, OTCQX OQX, OTCQB OQB,
+    Pink PNK) and to the $1–$6 band. The public Desk is open: no
+    single broker's compatible list gates what can show.
     Rows are mapped into the Nasdaq row shape the pipeline consumes.
     Yahoo's screener payload carries no sector/industry, so those
     fields come back blank and the cards fall back to the
@@ -2636,7 +2638,7 @@ def _scr_universe_yahoo():
                    "query": {"operator": "and", "operands": [
                        {"operator": "or", "operands": [{"operator": "eq", "operands": ["region", "us"]}]},
                        {"operator": "or", "operands": [{"operator": "eq", "operands": ["exchange", e]}
-                                                       for e in ("NMS", "NGM", "NCM", "NYQ", "ASE")]},
+                                                       for e in ("NMS", "NGM", "NCM", "NYQ", "ASE", "PCX", "BTS", "OQX", "OQB", "PNK")]},
                        {"operator": "btwn", "operands": ["intradayprice", SCR_BAND_LO, SCR_BAND_HI]}]},
                    "userId": "", "userIdType": "guid"}
         data, last = None, None
@@ -2677,28 +2679,34 @@ def _scr_universe_yahoo():
 
 @st.cache_data(ttl=900, show_spinner=False)
 def _scr_load_universe():
-    """The listed-stock universe the scan filters. Primary: the
-    Nasdaq screener (the richest rows — sector/industry included).
-    Fallback (2026-11-11): if Nasdaq refuses the request — the live
-    app on Streamlit Cloud was 403'd by api.nasdaq.com while the
-    same request answered from this VM — the universe is assembled
-    from Yahoo's screener instead, so one source's 403 no longer
-    kills the scan. Raises only when BOTH feeds fail, and then with
-    the Nasdaq reason, which is the primary diagnosis; the view
-    shows it."""
+    """The OPEN universe the scan filters (2027-01-02): Nasdaq's
+    listed screener (richest rows — sector/industry included) MERGED
+    with Yahoo's open screener (adds OTC names Nasdaq never lists),
+    de-duplicated by symbol with Nasdaq rows winning. Either feed
+    failing alone is fine — the other still scans (Nasdaq 403'd the
+    live app on Streamlit Cloud in 2026-11). Raises only when BOTH
+    feeds fail, with the Nasdaq reason; the view shows it. Only ever
+    called from the Run-scan button, cached 15 minutes."""
     nasdaq_err = None
+    merged, seen = [], set()
     try:
-        rows = _scr_universe_nasdaq()
-        if rows:
-            return rows
+        for r in _scr_universe_nasdaq() or []:
+            sym = str(r.get("symbol") or "").strip().upper()
+            if sym and sym not in seen:
+                seen.add(sym)
+                merged.append(r)
     except Exception as e:
         nasdaq_err = e
     try:
-        rows = _scr_universe_yahoo()
-        if rows:
-            return rows
+        for r in _scr_universe_yahoo() or []:
+            sym = str(r.get("symbol") or "").strip().upper()
+            if sym and sym not in seen:
+                seen.add(sym)
+                merged.append(r)
     except Exception:
         pass
+    if merged:
+        return merged
     if nasdaq_err is not None:
         raise nasdaq_err
     return []
@@ -3046,9 +3054,9 @@ def _scr_screener():
     st.markdown(esc("Stock Screener — well-known listed companies priced for 100-share lots, with a catalyst on the "
                     "calendar or in the headlines, confirmed by the tape. A discovery screen: it shows evidence, "
                     "it does not call trades."))
-    st.markdown(esc("Listed stocks only — everything here trades on thinkorswim; no OTC/pink-sheet names."))
+    st.markdown(esc("🌐 Open universe — not limited to any one broker's list. Exchange-listed and OTC names can both show; check your own broker can trade a name before you act, and treat OTC names as higher risk (wider spreads, thinner data)."))
     st.markdown(esc("Rules: price $1.00–$6.00 (100 shares at the top of the band = $600, inside a $500–$600 budget) · "
-                    "market cap at least $500M · average daily volume at least 1,000,000 shares · listed stocks only."))
+                    "market cap at least $500M · average daily volume at least 1,000,000 shares · open universe."))
     st.markdown(esc("⚠️ A catalyst can move a name violently down as well as up. This screen finds events, not edges; "
                     "the pillars' discipline — volume, and the close — is what turns an event into a trade."))
     st.markdown(esc("The screen surfaces candidates for the watchlist — long-term diligence happens before any buy. "
@@ -7367,10 +7375,10 @@ PH_MIN_SCORE = 4          # evidence points needed to NAME
 # features his app does not already have. Everything below is additive
 # and self-contained (all names carry a _v3_ prefix; nothing above this
 # block was changed, renamed or removed):
-#   * two scrolling ticker banners (positions + thinkorswim-compatible /
-#     optionable top movers in black; raw top movers in yellow),
-#   * a "💼 Ticker & Positions" view: thinkorswim-compatible + optionable
-#     check, candlestick chart (15-minute / Daily / Weekly), Market
+#   * two scrolling ticker banners (positions + open top movers in
+#     black; headlines in yellow),
+#   * a "💼 Ticker & Positions" view: open ticker check,
+#     candlestick chart (15-minute), Market
 #     Phase, Market feel (three MA trend reads), Buy / Sell / Hold read,
 #     sector + sector-ETF panel, Yahoo news, per-ticker positions,
 #     a VIX candlestick chart,
@@ -8134,7 +8142,7 @@ def _v3_buy_sell_hold(phase, trends):
     return lean, reasons[lean]
 
 
-# ---------------- v3.0 thinkorswim-compatible + optionable check ----------------
+# ---------------- open ticker check (any broker, 2027-01-02) ----------------
 V3_LISTED_EXCHANGES = {"NMS", "NGM", "NCM", "NYQ", "ASE", "PCX", "BTS", "BATS", "ARCX"}
 
 
@@ -8186,17 +8194,21 @@ def _v3_match_by_price(legs, target_ask):
         return None
     return min(priced, key=lambda l: (abs(float(l["ask"]) - float(target_ask)),
                                       -int(l.get("openInterest") or 0)))
-def _v3_tos_optionable_check(sym, meta, quote, chain):
-    """Best-effort checks for one ticker. Returns a list of
-    (label, passed, note). Labelled best-effort on screen —
-    thinkorswim's own list changes, and this is not a guarantee."""
+def _v3_open_ticker_check(sym, meta, quote, chain):
+    """Informational checks for one ticker on the OPEN public Desk
+    (2027-01-02): what kind of name this is and whether listed
+    options exist. Nothing here gates the desk — any ticker the
+    feeds can price rebuilds the desk; whether YOUR broker trades
+    it is your broker's list, not this app's. Returns (label,
+    passed, note) rows."""
     checks = []
     exch = (meta or {}).get("exchangeName") or (quote or {}).get("exchange") or ""
     exch_disp = (quote or {}).get("exchDisp") or (meta or {}).get("fullExchangeName") or exch
     listed = exch.upper() in V3_LISTED_EXCHANGES or "NASDAQ" in str(exch_disp).upper() \
         or "NYSE" in str(exch_disp).upper() or "ARCA" in str(exch_disp).upper()
-    checks.append(("Listed on NYSE / Nasdaq / NYSE American",
-                   bool(listed), f"Exchange: {exch_disp or 'unknown'}"))
+    checks.append(("Exchange-listed (NYSE / Nasdaq / NYSE American / Arca / BATS)",
+                   bool(listed),
+                   f"Exchange: {exch_disp or 'unknown'}" + ("" if listed else " — OTC/other venue: desk still works, spreads/data can be thinner")))
     px = (meta or {}).get("regularMarketPrice")
     checks.append(("Price at or above $1.00",
                    bool(px and px >= 1.0), f"Last price: {money(px) if px else 'unknown'}"))
@@ -10466,11 +10478,11 @@ def _v3_full_name(*sources):
 
 # ---------------- v3.0 ticker banners ----------------
 # Two scrolling ticker banners. Banner 1 (black) — "Your positions +
-# tradable movers": the My Positions list first (live value per
-# contract, total live value, P/L), then the market's top 3 gainers
-# and top 3 losers of the day that are BOTH thinkorswim-compatible AND
-# optionable, using the same _v3_tos_optionable_check as the Ticker
-# view. Banner 2 (yellow): the market HEADLINES ticker (the owner,
+# movers": the My Positions list first (live value per
+# contract, total live value, P/L), then the market's OPEN top 3
+# gainers and top 3 losers of the day — no broker-compatibility or
+# optionable filter on the public Desk (2027-01-02). Banner 2
+# (yellow): the market HEADLINES ticker (the owner,
 # 2026-12-09 — it replaced the raw top-movers strip, which showed the
 # same names as banner 1): the latest S&P 500 headlines from Yahoo
 # Finance, each one a link — tap a headline to open the story; the
@@ -10480,26 +10492,24 @@ def _v3_full_name(*sources):
 # banner says so instead of showing stale or invented content.
 @st.cache_data(ttl=1800, show_spinner=False)
 def _v3_load_gainers_losers():
-    """Top day gainers and losers (Yahoo predefined screeners).
-    Returns (raw_gainers, raw_losers, gainers, losers, feed_ok):
-    raw_* are the top 3 per side with NO filter; gainers/losers are
-    the first 3 per side that pass every thinkorswim-compatible +
-    optionable check (the screener's top 10 candidates per side are
-    scanned, in day-move order). A name the check cannot verify is
-    dropped from the filtered lists, never shown. feed_ok False
-    means the screener feed itself failed.
-    Speed pass 2026-12-11: every candidate's search/options/daily
-    checks are warmed in parallel first — same checks, same order,
-    same result; the wait is one round trip, not sixty."""
-    raw_gainers, raw_losers, gainers, losers = [], [], [], []
+    """OPEN top day gainers and losers (Yahoo predefined screeners,
+    2027-01-02): the raw top 3 per side, shown as-is — the public
+    Desk does not filter movers by any broker's compatible list or
+    by optionability. Returns (raw_gainers, raw_losers, gainers,
+    losers, feed_ok) with gainers/losers == the raw top 3 (kept for
+    the banner's existing shape). feed_ok False means the screener
+    feed itself failed. No per-candidate checks run, so this is one
+    round trip per side."""
+    raw_gainers, raw_losers = [], []
     try:
-        sides = []
-        for scr in ("day_gainers", "day_losers"):
+        for scr, dest in (("day_gainers", raw_gainers),
+                          ("day_losers", raw_losers)):
             data = _fetch("https://query2.finance.yahoo.com/v1/finance/screener/predefined/saved"
                           f"?scrIds={scr}&count=10")
             quotes = ((data.get("finance") or {}).get("result") or [{}])[0].get("quotes") or []
-            cands = []
             for q in quotes:
+                if len(dest) >= 3:
+                    break
                 try:
                     cand = {"symbol": str(q.get("symbol") or "").upper(),
                             "price": float(q.get("regularMarketPrice")),
@@ -10508,39 +10518,10 @@ def _v3_load_gainers_losers():
                 except (TypeError, ValueError):
                     continue
                 if cand["symbol"]:
-                    cands.append(cand)
-            sides.append(cands)
-        _prefetch_parallel(
-            [(_v3_load_search, (c["symbol"],)) for cands in sides for c in cands]
-            + [(_v3_load_options, (c["symbol"],)) for cands in sides for c in cands]
-            + [(_v3_load_daily, (c["symbol"], "5d")) for cands in sides for c in cands])
-        for cands, raw_dest, dest in ((sides[0], raw_gainers, gainers),
-                                      (sides[1], raw_losers, losers)):
-            for cand in cands:
-                if len(raw_dest) < 3:
-                    raw_dest.append(cand)
-                if len(dest) >= 3:
-                    continue
-                try:
-                    _q, _n, _f = _v3_load_search(cand["symbol"])
-                except Exception:
-                    _q = None
-                try:
-                    _chain = _v3_load_options(cand["symbol"])
-                except Exception:
-                    _chain = None
-                try:
-                    _bars5, _meta5 = _v3_load_daily(cand["symbol"], "5d")
-                except Exception:
-                    _meta5 = None
-                failed = [label for label, passed, _note
-                          in _v3_tos_optionable_check(cand["symbol"], _meta5, _q, _chain) if not passed]
-                if failed:
-                    continue
-                dest.append(cand)
+                    dest.append(cand)
     except Exception:
         return [], [], [], [], False
-    return raw_gainers, raw_losers, gainers, losers, True
+    return raw_gainers, raw_losers, list(raw_gainers), list(raw_losers), True
 
 
 def _tl_headline_age(ts, now=None):
@@ -10677,8 +10658,8 @@ def _v3_news_marquee_html(headlines):
 @st.fragment(run_every=1800)
 def _v3_render_banner():
     """The two ticker banners. Banner 1: positions first, then the
-    top 3 gainers and top 3 losers that are thinkorswim-compatible +
-    optionable. Banner 2: the market headlines ticker (clickable —
+    OPEN top 3 gainers and top 3 losers (no broker filter). Banner
+    2: the market headlines ticker (clickable —
     each headline opens its story). Both re-run every 30 minutes
     while the page is open."""
     items = []
@@ -10703,14 +10684,14 @@ def _v3_render_banner():
     elif not feed_ok:
         items.append("📈 TOP GAINERS: unavailable right now")
     else:
-        items.append("📈 TOP GAINERS: none of today's top movers are thinkorswim-compatible + optionable")
+        items.append("📈 TOP GAINERS: none came back right now")
     if losers:
         items.append("📉 TOP LOSERS: " + "   ".join(
             f"{l['symbol']} {money(l['price'])} ({l['pct']:.1f}%)" for l in losers))
     elif not feed_ok:
         items.append("📉 TOP LOSERS: unavailable right now")
     else:
-        items.append("📉 TOP LOSERS: none of today's top movers are thinkorswim-compatible + optionable")
+        items.append("📉 TOP LOSERS: none came back right now")
     headlines, news_ok = _v3_load_market_headlines()
     st.subheader("Your positions and Market headlines")
     st.markdown(_v3_marquee_html(items), unsafe_allow_html=True)
@@ -10724,7 +10705,7 @@ def _v3_render_banner():
                     unsafe_allow_html=True)
     st.caption(f"Ticker banners — last updated {datetime.now(ET).strftime('%-I:%M:%S %p ET')} · "
                f"refresh every 30 minutes · delayed data, Yahoo Finance. "
-               f"Positions strip first (movers shown are thinkorswim-compatible + optionable only); headlines strip: the latest SPY/QQQ/DIA "
+               f"Positions strip first (movers are the open top gainers/losers — no broker filter); headlines strip: the latest SPY/QQQ/DIA "
                f"market headlines — tap one to open the story in a new tab (the scroll pauses on tap; double-tap the strip to resume).")
 
 
@@ -10875,7 +10856,7 @@ def _v3_render_ticker(sym, vix_now, is_crypto=False):
                 f" · VIX now: **{vix_now:.2f}**" if vix_now is not None else
                 f"**{money(px)}** · {chg:+.2f} ({chg_pct:+.2f}%) vs prior close · VIX: unavailable right now")
 
-    # ---- thinkorswim-compatible + optionable (best-effort) ----
+    # ---- open ticker check (informational, any broker) ----
     try:
         quote, news, news_fetched_at = _v3_load_search(sym)
     except Exception:
@@ -10884,20 +10865,19 @@ def _v3_render_ticker(sym, vix_now, is_crypto=False):
         chain = _v3_load_options(sym)
     except Exception:
         chain = None
-    st.subheader("✅ thinkorswim-compatible + optionable?")
-    st.caption("Best-effort check from public data — thinkorswim's own list changes, so this is not a guarantee.")
-    _tos_checks = _v3_tos_optionable_check(sym, meta, quote, chain)
-    for label, passed, note in _tos_checks:
+    st.subheader("🌐 Open ticker check — any broker")
+    st.caption("The public Desk is open: any ticker the feeds can price works here — stocks, ETFs, indexes, crypto, forex, OTC. This check just describes the name; it never blocks the desk. Whether your broker trades it is your broker's list to confirm.")
+    _open_checks = _v3_open_ticker_check(sym, meta, quote, chain)
+    for label, passed, note in _open_checks:
         st.markdown(f"{'✅' if passed else '⚠️'} **{esc(label)}** — {esc(note)}")
 
     # ---- options chain table (2026-12-09): every ticker
-    # gets the options table SPY gets on the desk, gated on the
-    # thinkorswim check above — the table renders only when the
-    # Optionable line passes. ----
+    # gets the options table SPY gets on the desk whenever listed
+    # options actually exist for it. ----
     st.subheader("🧾 Options chain")
-    _opt_ok = any(p for lab, p, _n in _tos_checks if lab.startswith("Optionable"))
+    _opt_ok = any(p for lab, p, _n in _open_checks if lab.startswith("Optionable"))
     if not _opt_ok or not chain:
-        st.caption("No listed options came back for this ticker, so there is no chain to show — the thinkorswim check above has the detail.")
+        st.caption("No listed options came back for this ticker, so there is no chain to show — the open ticker check above has the detail. The rest of the desk (line, chart, phase) still works for this name.")
     else:
         _exp_ts = list(chain.get("expirationDates") or [])
         _exp_labels = [datetime.fromtimestamp(int(t), UTC).strftime("%a %b %-d, %Y") for t in _exp_ts]
@@ -10964,7 +10944,7 @@ def _v3_render_ticker(sym, vix_now, is_crypto=False):
                         _pair_gap_txt = "an exact price match" if _pair_gap < 0.005 else f"{_pair_gap:.2f} apart — the closest priced strike on that side"
                         st.markdown(esc(f"**The hedge pair: ${_total:.2f} a share — ${_total * 100:,.0f} for one call + one put.** The put matched at ${float(_put_leg['ask']):.2f} against the call's ${float(_call_leg['ask']):.2f} ({_pair_gap_txt}). Because the two sides price differently, the strikes are not equidistant: the call sits {abs(float(_call_leg['strike']) - float(px)):.2f} pts from spot, the put {abs(float(_put_leg['strike']) - float(px)):.2f} pts."))
                         st.markdown(esc(f"**Breakevens at expiry:** above **{_be_up:,.2f}** ({_be_up - float(px):+.2f} pts from spot) or below **{_be_dn:,.2f}** ({_be_dn - float(px):+.2f} pts). Between {float(_put_leg['strike']):,.2f} and {float(_call_leg['strike']):,.2f} both legs expire worthless and the ${_total * 100:,.0f} is gone — the move has to be bigger than the pair cost, on one side or the other."))
-            st.caption("Delayed quotes, Yahoo Finance · a listed chain here does not guarantee thinkorswim lists every strike — the check above is the compatibility read.")
+            st.caption("Delayed quotes, Yahoo Finance · a listed chain here does not guarantee your broker lists every strike — confirm on your own platform before trading.")
     # ---- live candlestick chart (full name heading, timeframe toggle) ----
     chart_name = _v3_full_name(meta, quote)
     if chart_name:
@@ -11510,8 +11490,8 @@ def _v3_render_view():
     _v3_render_banner()
     st.title("💼 Ticker & Positions")
     st.caption("Added 2026-12-07 from Alfa Trading v3.0 (The instruction: add only what "
-               "the desk did not already have, take nothing away) — a per-ticker read (thinkorswim "
-               "check, live candles, Market Phase, market feel, Buy/Sell/Hold, sector, news) plus "
+               "the desk did not already have, take nothing away) — a per-ticker read (open "
+               "ticker check, live candles, Market Phase, market feel, Buy/Sell/Hold, sector, news) plus "
                "a cross-ticker My Positions tracker with live chain values and the What-if table. "
                "Live public data from Yahoo Finance. Delayed data, for decision support only.")
 
@@ -17327,7 +17307,7 @@ st.session_state.setdefault("sym_raw", "SPY")
 if st.session_state.get("app_view") in ("🎮 Trade Simulator", "🔍 Stock Screener", "📚 Education", "🛠️ Pro Tools", "✨ Set Apart"):
     _sym_typed = st.session_state["sym_raw"]
 else:
-    _sym_typed = st.text_input("Symbol — any stock, ETF, or crypto (SPY is home; try QQQ, AAPL, BTC, ETH, SOL)",
+    _sym_typed = st.text_input("Symbol — open: any stock, ETF, index, crypto, forex or OTC ticker (SPY is home; try QQQ, AAPL, BTC, EURUSD)",
                                key="sym_raw")
 st.session_state["sym_saved"] = _sym_typed
 st.number_input("Budget for one idea ($)", min_value=25, max_value=10000, value=250, step=25, key="budget_usd",
