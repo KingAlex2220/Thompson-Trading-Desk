@@ -16108,7 +16108,8 @@ _SA_TOOLS = ["🕯️ Money Candle detector", "🔁 Line flip alert",
              "⚠️ Gap-risk card", "🌡️ Premium meter",
              "🔒 One-trade lock", "📓 Journal coach",
              "🔔 Level alerts",
-             "🎲 Probability & stress"]
+             "🎲 Probability & stress",
+             "🔎 Money Candle scanner"]
 _SA_LESSONS = {
     "Line direction only": "Step 1 — find the line first. Weekly "
         "close vs the line picks your only side; the other side "
@@ -17142,27 +17143,450 @@ def _tasty_probability():
         "break models. Education only, not financial advice."))
 
 
+
+# ================= MONEY CANDLE SCANNER (Alexander, 2027-01-02) =================
+# Actively searches stocks for Alexander's pattern and alerts in-app
+# the moment C1 + C2 confirm. Closed 15m candles only -- a forming
+# candle never confirms anything. Lazy: nothing fetches until Scan
+# is tapped; then it re-scans every 5 minutes while the tool stays
+# open (fragment). The Desk cannot ping a closed phone, so a copy-
+# ready Muse prompt covers the away-from-Desk watch, honestly.
+_MC_UNIVERSE = [s for s in _HM_PINNED if s != "^VIX"] + list(_HM_POOL)
+
+
+@st.cache_data(ttl=240, show_spinner=False, max_entries=96)
+def _mc_bars(sym):
+    """Latest sessions of 15m bars for one stock/ETF; [] on failure
+    so failures cache. 5d range keeps each call light; the scanner
+    only needs the latest session + the prior day's high/low."""
+    try:
+        data = _fetch(
+            "https://query1.finance.yahoo.com/v8/finance/chart/"
+            + urllib.parse.quote(sym, safe="-._")
+            + "?interval=15m&range=5d", timeout=4, attempts=1)
+        res = data["chart"]["result"][0]
+        ts = res["timestamp"]
+        q = res["indicators"]["quote"][0]
+        bars = []
+        for i, t in enumerate(ts):
+            if q["close"][i] is None or q["open"][i] is None:
+                continue
+            dt = datetime.fromtimestamp(t, ET)
+            if dt.weekday() >= 5 or not (dtime(9, 30) <= dt.time()
+                                         < dtime(16, 0)):
+                continue
+            bars.append({"date": dt.date(), "dt": dt,
+                         "open": float(q["open"][i]),
+                         "high": float(q["high"][i]),
+                         "low": float(q["low"][i]),
+                         "close": float(q["close"][i])})
+        return bars
+    except Exception:
+        return []
+
+
+def _mc_scan_state(bars, now=None):
+    """Pure Money Candle read for one symbol's latest session.
+
+    Candle 1 closes beyond yesterday's high/low, Candle 2 holds
+    beyond it (both CLOSED 15m candles), enter Candle 3 open.
+    A close back through the level invalidates; a later re-cross
+    starts a fresh sequence (re-entry, same system). Returns the
+    latest sequence's state: ENTER C3 / FIRED / INVALIDATED /
+    C1 ONLY / WAITING, or None when there is not enough data.
+    """
+    days = {}
+    for b in bars or []:
+        days.setdefault(b["date"], []).append(b)
+    dates = sorted(days)
+    if len(dates) < 2:
+        return None
+    day, prior = days[dates[-1]], days[dates[-2]]
+    pdh = max(b["high"] for b in prior)
+    pdl = min(b["low"] for b in prior)
+    if now is None:
+        done = list(day)
+    else:
+        done = [b for b in day
+                if b["dt"] + timedelta(minutes=15) <= now]
+    out = {"date": dates[-1], "pdh": pdh, "pdl": pdl,
+           "last": day[-1]["close"], "state": "WAITING",
+           "side": None, "level": None, "c1": None, "c2": None,
+           "entry_time": None, "confirmed_at": None,
+           "prime": False, "forming": None,
+           "pct": ((day[-1]["close"] / prior[-1]["close"] - 1) * 100
+                   if prior and prior[-1]["close"] else 0.0)}
+    if not done:
+        return out
+    # A forming candle poking beyond is a heads-up, never a confirm.
+    if len(done) < len(day):
+        _f = day[-1]["close"]
+        if _f > pdh and done[-1]["close"] <= pdh:
+            out["forming"] = "Calls"
+        elif _f < pdl and done[-1]["close"] >= pdl:
+            out["forming"] = "Puts"
+    seqs = []
+    for side, level in (("Calls", pdh), ("Puts", pdl)):
+        beyond = [(b["close"] > level) if side == "Calls"
+                  else (b["close"] < level) for b in done]
+        for i in range(len(done) - 1):
+            if not (beyond[i] and beyond[i + 1]):
+                continue
+            if i > 0 and beyond[i - 1]:
+                continue  # continuation, not a fresh Candle 1
+            inv = None
+            for j in range(i + 2, len(done)):
+                if not beyond[j]:
+                    inv = done[j]
+                    break
+            seqs.append({"side": side, "level": level, "i": i,
+                         "c1": done[i], "c2": done[i + 1],
+                         "inv": inv})
+    if seqs:
+        seq = max(seqs, key=lambda s: s["c2"]["dt"])
+        entry_time = seq["c2"]["dt"] + timedelta(minutes=15)
+        out.update(side=seq["side"], level=seq["level"],
+                   c1=seq["c1"], c2=seq["c2"],
+                   entry_time=entry_time,
+                   confirmed_at=entry_time,
+                   prime=dtime(9, 45) <= entry_time.time()
+                         <= dtime(11, 30))
+        if seq["inv"] is not None:
+            # Invalidated -- unless price has since closed beyond
+            # again, which is a fresh Candle 1 forming up.
+            last = done[-1]["close"]
+            if last > pdh:
+                out.update(state="C1 ONLY", side="Calls", level=pdh,
+                           c1=done[-1], c2=None, entry_time=None,
+                           confirmed_at=None, prime=False)
+            elif last < pdl:
+                out.update(state="C1 ONLY", side="Puts", level=pdl,
+                           c1=done[-1], c2=None, entry_time=None,
+                           confirmed_at=None, prime=False)
+            else:
+                out["state"] = "INVALIDATED"
+        elif now is not None and now < entry_time:
+            out["state"] = "ENTER C3"
+        elif len(day) > seq["i"] + 2 or now is None:
+            out["state"] = "FIRED"
+        else:
+            out["state"] = "ENTER C3"
+        return out
+    last = done[-1]["close"]
+    if last > pdh:
+        out.update(state="C1 ONLY", side="Calls", level=pdh,
+                   c1=done[-1])
+    elif last < pdl:
+        out.update(state="C1 ONLY", side="Puts", level=pdl,
+                   c1=done[-1])
+    return out
+
+
+def _mc_scan(symbols, now):
+    """Scan symbols in parallel; returns (rows, failed_count).
+    Each row is the pure state plus its symbol. Failures are
+    counted, never hidden."""
+    from concurrent.futures import ThreadPoolExecutor
+    rows, failed = [], 0
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        fetched = list(ex.map(_mc_bars, symbols))
+    for sym, bars in zip(symbols, fetched):
+        state = _mc_scan_state(bars, now=now)
+        if state is None:
+            failed += 1
+            continue
+        state["sym"] = sym
+        rows.append(state)
+    return rows, failed
+
+
+def _mc_pull_up(sym):
+    st.session_state["sym_raw"] = sym
+    st.session_state["sym_saved"] = sym
+    st.session_state["app_view"] = "📈 Live Desk"
+
+
+def _mc_scanner():
+    st.markdown(esc(
+        "**🔎 Money Candle scanner — stocks** · actively searches "
+        "the heatmap universe plus your tickers for Alexander's "
+        "pattern: Candle 1 closes beyond yesterday's high/low, "
+        "Candle 2 holds, enter Candle 3 open. The alert fires "
+        "the moment C1 + C2 confirm on closed 15m candles."))
+    _extra_raw = st.text_input(
+        "Your extra tickers (comma separated, stocks/ETFs)",
+        value="", key="mc_extra",
+        placeholder="e.g. NFLX, AMD, SMCI")
+    _c1, _c2, _c3 = st.columns(3)
+    _line_only = _c1.toggle("🧭 Line direction only", value=True,
+                            key="mc_line_only")
+    _prime_only = _c2.toggle("⭐ Prime window only", value=False,
+                             key="mc_prime_only")
+    _auto = _c3.toggle("🔔 Auto-watch 5 min", value=True,
+                       key="mc_auto")
+    if st.button("🔎 Scan for Money Candles now", key="mc_scan_btn",
+                 type="primary", use_container_width=True):
+        st.session_state["mc_started"] = True
+        _mc_bars.clear()
+    if not st.session_state.get("mc_started"):
+        st.caption(esc(
+            f"Tap Scan — searches {len(_MC_UNIVERSE)} liquid names "
+            "(SPY, TSLA, Ford + the heatmap pool) plus your "
+            "tickers, then re-scans every 5 minutes while this "
+            "tool stays open. Nothing fetches until you tap, so "
+            "the Desk stays fast."))
+        return
+
+    @st.fragment(run_every=300 if _auto else None)
+    def _mc_run():
+        now = datetime.now(ET)
+        _extra = [_pt_norm(s) for s in (_extra_raw or "").split(",")]
+        _symbols = [s for s in dict.fromkeys(_MC_UNIVERSE + _extra)
+                    if s and s != "^VIX"
+                    and not s.endswith("-USD")
+                    and not s.endswith("=X")][:60]
+        try:
+            _closes, _forming = load_weekly_closes("SPY", False)
+            _done_w = (_closes[:-1]
+                       if _forming and len(_closes) > 1 else _closes)
+            _line_up = bool(_done_w) and _done_w[-1] > LG_DOWN_KILL
+        except Exception:
+            _line_up = None
+        with st.spinner("Scanning 15m candles…"):
+            _rows, _failed = _mc_scan(_symbols, now)
+        if not _rows:
+            st.caption(esc("No bars came back — feed hiccup, try "
+                           "Scan again shortly."))
+            return
+        _want = None
+        if _line_only and _line_up is not None:
+            _want = "Calls" if _line_up else "Puts"
+        def _keep(r):
+            if _want and r["side"] and r["side"] != _want:
+                return False
+            if _prime_only and r["state"] in ("ENTER C3", "FIRED",
+                                              "C1 ONLY") \
+                    and not r["prime"]:
+                return False
+            return True
+        _confirmed = [r for r in _rows
+                      if r["state"] in ("ENTER C3", "FIRED")
+                      and _keep(r)]
+        _forming_rows = [r for r in _rows
+                         if r["state"] == "C1 ONLY" and _keep(r)]
+        _skipped = [r for r in _rows
+                    if r["state"] in ("ENTER C3", "FIRED", "C1 ONLY")
+                    and not _keep(r)]
+        _confirmed.sort(key=lambda r: (r["prime"],
+                                       r["confirmed_at"]),
+                        reverse=True)
+        _forming_rows.sort(key=lambda r: r["c1"]["dt"],
+                           reverse=True)
+        # Heatmap-style tiles (Alexander, 2027-01-02): green =
+        # calls direction, red = puts; tap a tile for the full
+        # direction + what-to-buy card, same as the heatmap.
+        _tiles = _confirmed + _forming_rows
+        if _tiles:
+            st.markdown(esc("**🔥 Confirmed + forming — tap a "
+                            "tile for direction & what to buy:**"))
+            for _i in range(0, len(_tiles), 3):
+                _cols = st.columns(3)
+                for _col, r in zip(_cols, _tiles[_i:_i + 3]):
+                    _up_t = r["side"] == "Calls"
+                    _bg = ("rgba(22,163,74,.85)" if _up_t
+                           else "rgba(220,38,38,.85)")
+                    _key = "mc_tile_" + re.sub(
+                        r"[^A-Za-z0-9]", "_", r["sym"])
+                    st.markdown(
+                        f"<style>.st-key-{_key} button{{background:"
+                        f"{_bg}!important;border:none!important;"
+                        "color:#fff!important;border-radius:14px"
+                        "!important;min-height:84px;font-weight:800}"
+                        "</style>", unsafe_allow_html=True)
+                    _badge = ("🕯️ CONFIRMED" if r in _confirmed
+                              else "👀 C1 ONLY")
+                    with _col:
+                        if st.button(
+                                f"{r['sym']} {_badge}\n"
+                                f"{'🟢 BUY CALLS' if _up_t else '🔴 BUY PUTS'}"
+                                f"\n{r['last']:,.2f} "
+                                f"({r['pct']:+.2f}%)",
+                                key=_key, use_container_width=True):
+                            st.session_state["mc_detail"] = r["sym"]
+        _s, _e = _elevate_state()
+        _seen = _e.get("mc_seen")
+        if not isinstance(_seen, list):
+            _seen = []
+        _new = []
+        for r in _confirmed:
+            _key = (f"{r['sym']}|{r['date'].isoformat()}|"
+                    f"{r['side']}|"
+                    f"{r['c2']['dt'].strftime('%H:%M')}")
+            r["new"] = _key not in _seen
+            if r["new"]:
+                _new.append(r)
+                _seen.append(_key)
+        if _new:
+            _e["mc_seen"] = _seen[-200:]
+            _pt_save(_s)
+            for r in _new[:3]:
+                _age = (now - r["confirmed_at"]).total_seconds()
+                if -60 <= _age <= 20 * 60:
+                    st.toast(
+                        f"🕯️ MONEY CANDLE CONFIRMED — {r['sym']} "
+                        f"{r['side'].lower()} beyond "
+                        f"{r['level']:.2f}. Candle 3 open "
+                        f"{r['entry_time'].strftime('%I:%M %p')} ET.",
+                        icon="🚨")
+        st.caption(esc(
+            f"Last scan {now.strftime('%I:%M:%S %p')} ET · "
+            f"{len(_rows)} names read"
+            + (f" · {_failed} no data" if _failed else "")
+            + " · session "
+            + _rows[0]["date"].strftime("%a %b %d")
+            + (f" · weekly line {LG_DOWN_KILL:.2f} "
+               f"{'UP — calls only' if _line_up else 'DOWN — puts only'}"
+               if _line_up is not None else "")
+            + (" · auto-watch re-scans every 5 minutes while this "
+               "tool is open" if _auto else "")))
+        if _confirmed:
+            st.markdown(esc(
+                f"### 🚨 {len(_confirmed)} Money Candle"
+                f"{'s' if len(_confirmed) != 1 else ''} confirmed "
+                "& still valid"))
+            for r in _confirmed:
+                _dist = ((r["last"] / r["level"] - 1) * 100
+                         if r["side"] == "Calls"
+                         else (1 - r["last"] / r["level"]) * 100)
+                _sa_card([
+                    ("🕯️ ENTER CANDLE 3 — next open is the entry"
+                     if r["state"] == "ENTER C3" else
+                     "🕯️ FIRED — entry candle opened, still beyond "
+                     "the level")
+                    + f" · {r['sym']} {r['side'].upper()}"
+                    + (" · ⭐ prime window" if r["prime"] else "")
+                    + (" · 🆕 just confirmed" if r["new"] else ""),
+                    f"C1 {r['c1']['dt'].strftime('%I:%M %p')} closed "
+                    f"{r['c1']['close']:.2f} · C2 "
+                    f"{r['c2']['dt'].strftime('%I:%M %p')} held "
+                    f"{r['c2']['close']:.2f} · level "
+                    f"{'PDH' if r['side'] == 'Calls' else 'PDL'} "
+                    f"{r['level']:.2f} · last {r['last']:.2f} "
+                    f"({_dist:+.2f}% beyond)",
+                    f"Candle 3 open "
+                    f"{r['entry_time'].strftime('%I:%M %p')} ET · "
+                    f"wrong if a 15m candle closes back "
+                    f"{'below' if r['side'] == 'Calls' else 'above'} "
+                    f"{r['level']:.2f} — then out, no revenge trade.",
+                    ("🟢🐂 Direction: LINE UP — BUY CALLS ONLY"
+                     if r["side"] == "Calls" else
+                     "🔴🐻 Direction: LINE DOWN — BUY PUTS ONLY")
+                    + (" · agrees with the SPY weekly line"
+                       if _line_up is not None and
+                       (r["side"] == "Calls") == _line_up else
+                       " · fights the SPY weekly line — SKIP IT"
+                       if _line_up is not None else ""),
+                    "What to buy: safest affordable "
+                    + ("call" if r["side"] == "Calls" else "put")
+                    + f" near {r['last']:,.0f}, about 30 days out, "
+                    "1 contract inside your $"
+                    + f"{float(st.session_state.get('budget_usd', 250) or 250):,.0f}"
+                    + " budget — tap its tile above for the exact "
+                    "contract. Over budget or a dead chain = NO "
+                    "TRADE. Bank +50% / +100%, runner rides.",
+                ])
+                st.button(f"📈 Pull {r['sym']} up on the Desk",
+                          key=f"mc_pull_{r['sym']}",
+                          on_click=_mc_pull_up, args=(r["sym"],))
+        else:
+            st.markdown(esc(
+                "### ⏳ No confirmed Money Candle right now"))
+            st.caption(esc(
+                "Patience is the position. The scanner keeps "
+                "watching — the alert fires here the moment C1 + "
+                "C2 confirm."))
+        if _forming_rows:
+            st.markdown(esc("**👀 Candle 1 closed beyond — one "
+                            "hold candle from confirming:**"))
+            for r in _forming_rows:
+                st.markdown(esc(
+                    f"- **{r['sym']}** {r['side'].lower()} · C1 "
+                    f"{r['c1']['dt'].strftime('%I:%M %p')} closed "
+                    f"{r['c1']['close']:.2f} beyond "
+                    f"{r['level']:.2f} · last {r['last']:.2f} — "
+                    "next 15m close decides."))
+        _detail = st.session_state.get("mc_detail")
+        _drow = next((r for r in _tiles
+                      if r["sym"] == _detail), None)
+        if _drow is not None:
+            st.markdown(esc(f"**🧭 {_drow['sym']} — direction & "
+                            "what to buy** (same card as the "
+                            "heatmap tiles):"))
+            _up_d = _drow["side"] == "Calls"
+            _rows_d, _exp_d, _dte_d = _nb_generic_rows(
+                _drow["sym"], _drow["last"], _up_d)
+            _render_no_brainer(
+                _drow["sym"], _drow["last"], _up_d,
+                LG_DOWN_KILL if _drow["sym"] == "SPY"
+                else (_drow["pdh"] + _drow["pdl"]) / 2.0,
+                _drow["pdh"], _drow["pdl"], rows=_rows_d,
+                expiry=_exp_d, dte=_dte_d)
+        _watching = sum(1 for r in _rows if r["state"] == "WAITING")
+        _invalid = sum(1 for r in _rows
+                       if r["state"] == "INVALIDATED")
+        st.caption(esc(
+            f"Watching {_watching} inside yesterday's range · "
+            f"{_invalid} invalidated today"
+            + (f" · {len(_skipped)} hidden by your filters ("
+               + ", ".join(sorted({r['sym'] for r in _skipped}))
+               + ")" if _skipped else "")
+            + ". 15m closes decide, not wicks — a forming candle "
+              "never confirms. Delayed public data."))
+        st.caption(esc(
+            "Away from the Desk? The Desk can't ping a closed "
+            "phone — copy this to your Muse and it watches "
+            "for you:"))
+        st.code(
+            "Watch these stocks during market hours for Alexander's "
+            "Money Candle: Candle 1 (15m) closes beyond yesterday's "
+            "high/low, Candle 2 holds beyond it, then ping me the "
+            "moment it confirms with symbol, side, level, C1/C2 "
+            "closes and the Candle 3 entry time. Line direction "
+            f"only (weekly line {LG_DOWN_KILL:.2f}); prime window "
+            "9:45-11:30 AM ET flagged. Never place trades. "
+            "Symbols: " + ", ".join(_symbols) + ".",
+            language=None)
+        st.caption(esc("Education only — not financial advice. "
+                       "You place every order yourself."))
+
+    _mc_run()
+
+
 def _elevate_teaser():
     """Compact Live Desk doorway to gap-risk + premium meter.
     Renders buttons only -- nothing fetches until a tool opens."""
     def _go(_tool):
         st.session_state["app_view"] = "✨ Set Apart"
         st.session_state["sa_tool"] = _tool
-    _c1, _c2, _c3 = st.columns(3)
+    _c1, _c2 = st.columns(2)
     _c1.button("⚠️ Gap-risk card", key="el_teaser_gap",
                use_container_width=True,
                on_click=_go, args=("⚠️ Gap-risk card",))
     _c2.button("🌡️ Premium meter", key="el_teaser_premium",
                use_container_width=True,
                on_click=_go, args=("🌡️ Premium meter",))
+    _c3, _c4 = st.columns(2)
     _c3.button("🎲 Probability", key="el_teaser_prob",
                use_container_width=True,
                on_click=_go, args=("🎲 Probability & stress",))
+    _c4.button("🔎 Money Candle scanner", key="el_teaser_mc",
+               use_container_width=True,
+               on_click=_go, args=("🔎 Money Candle scanner",))
 
 
 def _set_apart():
     st.subheader("✨ Set Apart — only on this Desk")
-    st.caption(esc("Twelve things built Alexander's way. Pick one — "
+    st.caption(esc("Thirteen things built Alexander's way. Pick one — "
                    "only that tool loads, so the Desk stays fast."))
     _pt_css()
     _tool = st.segmented_control("Set Apart tool", _SA_TOOLS,
@@ -17192,6 +17616,8 @@ def _set_apart():
         _elevate_alerts()
     elif _tool == _SA_TOOLS[11]:
         _tasty_probability()
+    elif _tool == _SA_TOOLS[12]:
+        _mc_scanner()
     st.caption(esc("Education only — not financial advice. "
                    "One line, one direction, and patience."))
 
