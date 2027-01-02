@@ -17331,22 +17331,24 @@ _lg_fill_sync_to_browser()
 # ---- view switch (2026-11-07): the Trade Simulator gets
 # its own tab, so its board, banner, chart and buttons sit together
 # as one screen apart from the live desk's long scrolling page.
-_VIEW = st.segmented_control("View", ["📈 Live Desk", "🤖 Ask the Desk", "🛠️ Pro Tools", "✨ Set Apart", "📚 Education", "💼 Ticker & Positions"],
-                             default="📈 Live Desk", key="app_view",
-                             label_visibility="collapsed")
-# query params seed only; auto-sync removed (rerun cost)
-
-# Beginner / Full Desk (Alexander, 2026-12-18): same desk, same signals.
-# Beginner shows the core path only; hidden sections do not render/fetch.
+# Beginner simple (Alexander, 2027-01-02): Beginner keeps only
+# No-Brainer, heatmap, 5 Steps and paper; everything else is
+# Full Desk. Desk mode renders first so Beginner can hide tabs.
 _DESK_MODE = st.segmented_control(
     "Desk mode", ["🌱 Beginner", "🔥 Full Desk"], default="🌱 Beginner",
     key="desk_mode", label_visibility="collapsed")
 _BEGINNER = (_DESK_MODE or "🌱 Beginner").startswith("🌱")
+if _BEGINNER and st.session_state.get("app_view") not in (None, "📈 Live Desk"):
+    st.session_state["app_view"] = "📈 Live Desk"
+_VIEW = st.segmented_control("View", ["📈 Live Desk"] if _BEGINNER else ["📈 Live Desk", "🤖 Ask the Desk", "🛠️ Pro Tools", "✨ Set Apart", "📚 Education", "💼 Ticker & Positions"],
+                             default="📈 Live Desk", key="app_view",
+                             label_visibility="collapsed")
+# query params seed only; auto-sync removed (rerun cost)
 st.session_state["_desk_beginner"] = _BEGINNER
 if _BEGINNER:
-    st.caption("🌱 Beginner desk — Process, board, 5 Steps, pick, meter and "
-               "Take Profit. Switch to 🔥 Full Desk anytime for scalp, "
-               "Long Game, chart and every advanced read.")
+    st.caption("🌱 Beginner desk — simple on purpose: No-Brainer card, "
+               "heatmap, 5 Steps and paper trading. Everything else "
+               "lives in 🔥 Full Desk — switch anytime above.")
 
 if _VIEW == "🤖 Ask the Desk":
     st.subheader("🤖 Ask the Desk")
@@ -17382,8 +17384,9 @@ if _VIEW == "📚 Education":
 if _VIEW == "💼 Ticker & Positions":
     _v3_render_view()
     st.stop()
-_elevate_teaser()
-_macro_snapshot()
+if not _BEGINNER:
+    _elevate_teaser()
+    _macro_snapshot()
 # Speed pass (2026-12-11): warm every desk loader in parallel so
 # the board draws after the slowest single fetch, not the sum.
 _prefetch_parallel([
@@ -17399,9 +17402,9 @@ _prefetch_parallel([
         (_v3_load_gainers_losers, ()),
 ])
 # v3.0 port (2026-12-07): the two ticker banners top the desk.
-_render_watch_videos()
+_render_watch_videos() if not _BEGINNER else None
 _scroll_anchor("positions_movers")
-_v3_render_banner()
+_v3_render_banner() if not _BEGINNER else None
 _tl_render_economic_calendar(SYM) if not _BEGINNER else None
 st.caption(f"The Thompson Trading Desk trading board · symbol: {SYM} ({SYM_KIND.lower()}) · members only · refreshed {now.strftime('%a %b %-d, %I:%M %p ET')} · market data delayed")
 _scroll_anchor("desk_top")
@@ -17419,8 +17422,9 @@ if st.button("🔄 Refresh live data"):
     st.session_state["tl_scroll_target"] = "desk_top"
     st.rerun()
 st.caption("Data auto-caches for about 2 minutes — the refresh button pulls the newest available numbers right now.")
-st.info(esc("🧭 **New here? Start with The Process** — the 6-step walkthrough (find the line of least resistance → pick what fits your budget → enter on the trigger → scale out 2×/3× → exit if the line changes → write it down) is at the top of the **📚 Education** tab. Switch views at the top of this page."))
-if not IS_SPY:
+if not _BEGINNER:
+    st.info(esc("🧭 **New here? Start with The Process** — the 6-step walkthrough (find the line of least resistance → pick what fits your budget → enter on the trigger → scale out 2×/3× → exit if the line changes → write it down) is at the top of the **📚 Education** tab. Switch views at the top of this page."))
+if not IS_SPY and not _BEGINNER:
     st.info(esc(f"📈 **{SYM} — full desk.** Every signal reads the same way SPY does — liquidity pick, momentum meter, Market Phase, Long Game, pillars, Flip Watch, In-Trade Manager — drawn on this symbol's own lines ({'UTC days — crypto trades 24/7' if IS_CRYPTO else 'US session days'}; distances scale with price). Type SPY to go home."))
 
 def _pf_safe(job):
@@ -17635,7 +17639,8 @@ tick(); setInterval(tick, 1000);
     # Heatmap right under the core board (Alexander, 2027-01-01:
     # moved higher, above momentum/pivot/governing detail).
     _main_heatmap()
-    _board_rest()
+    if not _BEGINNER:
+        _board_rest()
 
     # ---- Weekly ladder, loaded once here (2026-11-19):
     # the Long Game card in the primary block reads the ladder
@@ -17810,6 +17815,8 @@ tick(); setInterval(tick, 1000);
             st.divider()
         except Exception:
             pass
+        if _BEGINNER:
+            return  # Beginner simple: No-Brainer + 5 Steps only here
         if _pk["prem"] is None:
             st.warning(esc(f"⭐ **Primary signal: {_pk['label']}** — the chain and the model both failed to price it right now. It retries on the next refresh."))
         else:
@@ -18060,6 +18067,28 @@ tick(); setInterval(tick, 1000);
                                PDH, PDL, rows=_nb_rows,
                                expiry=_nb_exp, dte=_nb_dte,
                                is_crypto=IS_CRYPTO)
+            # 5 Steps for any ticker (Beginner simple,
+            # Alexander 2027-01-02): same plain path as SPY.
+            _side_g = "CALLS" if _up_g else "PUTS"
+            _lvl_g = PDH if _up_g else PDL
+            st.markdown(esc(
+                "### 🪜 The 5 Steps — read top to bottom\n"
+                f"**STEP 1 — Which way?** Line is **{'UP' if _up_g else 'DOWN'}** "
+                f"at {_gov_g:.2f}; {SYM} is {_spot_g:.2f}.\n\n"
+                f"**STEP 2 — What type?** **{_side_g} only.** "
+                f"No {'puts' if _up_g else 'calls'} while the line points this way.\n\n"
+                "**STEP 3 — Which exact contract?** The safest affordable "
+                "contract on the No-Brainer card above — start with ONE. "
+                "The money you pay is the most you can lose.\n\n"
+                f"**STEP 4 — When do I enter?** Money Candle: a 15-minute "
+                f"candle CLOSES {'above' if _up_g else 'below'} {_lvl_g:.2f}, "
+                "the next candle holds beyond it, enter candle 3 open. "
+                "Best 9:45–11:30 AM ET. No trigger = no trade.\n\n"
+                f"**STEP 5 — When do I exit?** Close back through "
+                f"{_lvl_g:.2f} = out. Bank +50%, then +100%, one runner rides."))
+            st.divider()
+            if _BEGINNER:
+                return  # Beginner simple: No-Brainer + 5 Steps only here
             _BEAR_B64 = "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"
             _BULL_B64 = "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"
             # MOMENTUM METER (Alfa v3.18, ported 2026-12-12 at
@@ -18198,7 +18227,11 @@ tick(); setInterval(tick, 1000);
             st.caption(esc(f"🔄 Re-prices every 60 seconds · last tick {datetime.now(ET).strftime('%-I:%M:%S %p ET')}"))
         _generic_liquidity(spot)
 
-    _render_my_fill_form(spot, up_default=(_spy_line_up(spot) if IS_SPY else spot > (PDH+PDL)/2.0))
+    if _BEGINNER:
+        st.subheader("📝 Paper trading — practice first")
+        _pt_paper()
+    else:
+        _render_my_fill_form(spot, up_default=(_spy_line_up(spot) if IS_SPY else spot > (PDH+PDL)/2.0))
 
     # Market Phase sits WITH the liquidity pick (the owner,
     # 2026-12-10): primary signal + phase read together just below
