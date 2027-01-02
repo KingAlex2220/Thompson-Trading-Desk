@@ -15042,6 +15042,21 @@ def _render_no_brainer(sym, spot, up, line, pdh, pdl, rows=None,
                        f"(&#36;{ask*100:,.0f} total, delayed ask). "
                        f"That payment is the most you can lose. "
                        f"Start with ONE.")
+                try:
+                    _nb_iv = _lg_implied_vol(
+                        ask, spot, float(best['Strike']), up,
+                        int(dte) if dte else 30)
+                    if _nb_iv:
+                        _nb_itm, _nb_pop, _nb_move = _tasty_probs(
+                            spot, float(best['Strike']), up, ask,
+                            _nb_iv, int(dte) if dte else 30)
+                        buy += (f" 🎲 Model probability of profit "
+                                f"at expiry ≈ {_nb_pop * 100:.0f}%, "
+                                f"expected move ±{_nb_move:.0f} pts "
+                                f"— low odds, defined risk, ladder "
+                                f"banks do the work.")
+                except Exception:
+                    pass
             elif rows:
                 near = min(rows, key=lambda r: abs(float(r["Strike"]) - spot))
                 buy = (f"Safest near-price pick {label} "
@@ -16112,7 +16127,8 @@ _SA_TOOLS = ["🕯️ Money Candle detector", "🔁 Line flip alert",
              "⚡ Muse inside", "⏪ Replay my mistakes",
              "⚠️ Gap-risk card", "🌡️ Premium meter",
              "🔒 One-trade lock", "📓 Journal coach",
-             "🔔 Level alerts"]
+             "🔔 Level alerts",
+             "🎲 Probability & stress"]
 _SA_LESSONS = {
     "Line direction only": "Step 1 — find the line first. Weekly "
         "close vs the line picks your only side; the other side "
@@ -16966,24 +16982,207 @@ def _elevate_alerts():
             language=None)
 
 
+# ================= TASTY-STYLE PROBABILITY (Alexander, 2027-01-02) =================
+# Probability of profit, expected move, IV rank and a price/vol
+# stress test, Thompson-style: context for sizing and patience,
+# never a signal -- the weekly line still picks the only side.
+def _tasty_norm(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def _tasty_probs(spot, strike, is_call, premium, iv, dte):
+    """(prob ITM at expiry, prob profit at expiry, expected move pts)
+    from Black-Scholes lognormal math on the desk convention
+    (r=4%, no dividend). Model probabilities, not promises."""
+    T = max(int(dte), 1) / 365.0
+    sd = iv * math.sqrt(T)
+    def _p_beyond(level):
+        d2 = (math.log(spot / level) + (0.04 - iv * iv / 2) * T) / sd
+        return _tasty_norm(d2) if is_call else _tasty_norm(-d2)
+    be = strike + premium if is_call else strike - premium
+    return _p_beyond(strike), _p_beyond(max(be, 0.01)), spot * sd
+
+
+def _tasty_iv_rank():
+    """VIX IV-rank proxy: where today's VIX sits in its own
+    6-month range (rank) and what share of days it beat
+    (percentile). Honest proxy -- the Desk has no stored chain-IV
+    history, so this never pretends to be tastytrade's IVR."""
+    try:
+        hist = load_daily_hist("^VIX")
+        closes = [float(b["close"]) for b in hist if b.get("close")]
+    except Exception:
+        closes = []
+    if len(closes) < 30:
+        return None
+    cur, lo, hi = closes[-1], min(closes), max(closes)
+    rank = 100 * (cur - lo) / (hi - lo) if hi > lo else 50.0
+    pct = 100 * sum(1 for c in closes if c <= cur) / len(closes)
+    return cur, rank, pct, lo, hi, len(closes)
+
+
+def _tasty_probability():
+    st.markdown(esc("**🎲 Probability & stress — tasty-style, "
+                    "Thompson rules** · probability of profit, "
+                    "expected move, IV rank and a price/vol "
+                    "stress test for the contract you are "
+                    "eyeing. Context for size and patience — "
+                    "the line still picks the side."))
+    _c1, _c2, _c3 = st.columns(3)
+    _side = _c1.segmented_control("Direction", ["Puts", "Calls"],
+                                  default="Puts", key="tt_side")
+    _when = _c2.segmented_control("Expiry", ["This Friday",
+                                             "Next Friday"],
+                                  default="This Friday",
+                                  key="tt_exp")
+    _n = _c3.number_input("Contracts", min_value=1, value=5,
+                          step=1, key="tt_n")
+    _c4, _c5 = st.columns(2)
+    _strike_in = _c4.number_input(
+        "Strike (0 = auto magnet 8–10 pts out)", min_value=0,
+        value=0, step=1, key="tt_strike")
+    _prem_in = _c5.number_input(
+        "Entry premium $ (0 = delayed chain ask)",
+        min_value=0.0, value=0.0, step=0.05, key="tt_prem")
+    if not st.button("🎲 Run probability & stress", key="tt_btn",
+                     type="primary"):
+        st.caption(esc("Tap to run — one cached delayed-chain "
+                       "call plus the VIX range. Model math on "
+                       "real asks; confirm live at your broker."))
+        return
+    _spot_got = _pt_spark("SPY").get("SPY")
+    if not _spot_got:
+        st.caption(esc("SPY spot unavailable right now."))
+        return
+    _spot = float(_spot_got[0])
+    _is_call = _side == "Calls"
+    _today = datetime.now(ET).date()
+    _fri = _today + timedelta(days=(4 - _today.weekday()) % 7)
+    if _when == "Next Friday" or _fri == _today:
+        _fri += timedelta(days=7)
+    _fri = _lg_business_day_on_or_before(_fri)
+    _dte = max((_fri - _today).days, 1)
+    _rows = load_chain(_fri.isoformat(),
+                       "call" if _is_call else "put", _spot)
+    _row = None
+    if _strike_in:
+        _row = min(_rows, key=lambda r: abs(float(r["Strike"])
+                                            - _strike_in),
+                   default=None)
+        _strike = float(_strike_in)
+    else:
+        _zone = [r for r in _rows
+                 if 7 <= float(r.get("OTM") or 0) <= 10
+                 and float(r.get("Ask") or 0) > 0]
+        _row = (min(_zone, key=lambda r: abs(float(r["OTM"]) - 8.5))
+                if _zone else None)
+        _strike = float(_row["Strike"]) if _row else round(
+            _spot + (8 if _is_call else -8))
+    _ask = float(_row["Ask"]) if _row and _row.get("Ask") else None
+    _prem = float(_prem_in) if _prem_in else _ask
+    _iv = (_lg_implied_vol(_prem, _spot, _strike, _is_call, _dte)
+           if _prem else None)
+    _iv_src = "backed out of the premium"
+    if _iv is None:
+        _vix_got = _macro_load().get("^VIX")
+        if _vix_got:
+            _iv = float(_vix_got[0]) / 100.0
+            _iv_src = "VIX proxy (chain ask unreadable)"
+        else:
+            _rk0 = _tasty_iv_rank()
+            if _rk0:
+                _iv = float(_rk0[0]) / 100.0
+                _iv_src = "VIX proxy (latest close)"
+    if _iv is None or not _prem:
+        st.caption(esc("No priced contract and no VIX read right "
+                       "now — enter a strike and the premium you "
+                       "see at your broker, then run it again."))
+        return
+    _p_itm, _p_pop, _exp_move = _tasty_probs(
+        _spot, _strike, _is_call, _prem, _iv, _dte)
+    _be = _strike + _prem if _is_call else _strike - _prem
+    _rank = _tasty_iv_rank()
+    _lines = [
+        f"🎲 SPY {_spot:.2f} · {_strike:g}{'C' if _is_call else 'P'} "
+        f"expiring {_fri.strftime('%a %b %d')} ({_dte} DTE) · "
+        f"premium ${_prem:.2f} × {int(_n)} = "
+        f"${_prem * 100 * int(_n):,.0f} max loss",
+        f"Probability of profit at expiry ≈ {_p_pop * 100:.0f}% · "
+        f"probability in-the-money ≈ {_p_itm * 100:.0f}% · "
+        f"breakeven {_be:.2f} "
+        f"({abs(_be - _spot):.1f} pts "
+        f"{'up' if _is_call else 'down'} needed)",
+        f"Expected move to expiry ±{_exp_move:.1f} pts → "
+        f"{_spot - _exp_move:.0f}–{_spot + _exp_move:.0f} "
+        f"(1 standard deviation, model)",
+        f"Implied vol {_iv * 100:.0f}% ({_iv_src})",
+    ]
+    if _rank:
+        _cur, _rk, _pct, _lo, _hi, _days = _rank
+        _word = ("🔴 high — premium rich vs its own range; "
+                 "size down" if _rk >= 70 else
+                 "🟡 mid-range premium" if _rk >= 35 else
+                 "🟢 low — premium cheap vs its own range")
+        _lines.append(
+            f"IV rank (VIX proxy) {_rk:.0f} · percentile "
+            f"{_pct:.0f} · VIX {_cur:.1f} in a {_lo:.0f}–{_hi:.0f} "
+            f"6-month range ({_days} days) — {_word}")
+    _lines.append(
+        "Low POP is the magnet trade working as designed: small "
+        "defined risk, ladder banks at +50%/+100%, runner hunts "
+        "the tail. POP never overrides the line or the trigger.")
+    _sa_card(_lines)
+    # Stress test: tomorrow (T-1 day) across price x vol shocks.
+    _T = max(_dte - 1, 0) / 365.0
+    _moves = [-3, -2, -1, 0, 1, 2, 3]
+    _vols = [-10, 0, 10, 20]
+    _table = []
+    for _mv in _moves:
+        _px = _spot * (1 + _mv / 100)
+        _rowd = {"SPY move": f"{_mv:+d}% → {_px:.0f}"}
+        for _dv in _vols:
+            _v = max(_iv + _dv / 100, 0.02)
+            _val = _lg_bs(_px, _strike, _is_call, _T, _v)
+            _rowd[f"IV {_dv:+d}"] = (
+                f"${(_val - _prem) * 100 * int(_n):+,.0f}")
+        _table.append(_rowd)
+    st.markdown(esc("**Stress test — position P/L tomorrow** "
+                    "(1 day passes; price move × IV shift, "
+                    "model):"))
+    st.dataframe(pd.DataFrame(_table), hide_index=True,
+                 width="stretch")
+    _worst = min(_lg_bs(_spot * (1 + m / 100), _strike, _is_call,
+                        _T, max(_iv + v / 100, 0.02))
+                 for m in _moves for v in _vols)
+    st.caption(esc(
+        f"Worst cell still caps at your "
+        f"${_prem * 100 * int(_n):,.0f} premium — long "
+        "single-leg, defined risk. Model probabilities assume "
+        "lognormal prices and constant IV; gaps and vol crush "
+        "break models. Education only, not financial advice."))
+
+
 def _elevate_teaser():
     """Compact Live Desk doorway to gap-risk + premium meter.
     Renders buttons only -- nothing fetches until a tool opens."""
     def _go(_tool):
         st.session_state["app_view"] = "✨ Set Apart"
         st.session_state["sa_tool"] = _tool
-    _c1, _c2 = st.columns(2)
+    _c1, _c2, _c3 = st.columns(3)
     _c1.button("⚠️ Gap-risk card", key="el_teaser_gap",
                use_container_width=True,
                on_click=_go, args=("⚠️ Gap-risk card",))
     _c2.button("🌡️ Premium meter", key="el_teaser_premium",
                use_container_width=True,
                on_click=_go, args=("🌡️ Premium meter",))
+    _c3.button("🎲 Probability", key="el_teaser_prob",
+               use_container_width=True,
+               on_click=_go, args=("🎲 Probability & stress",))
 
 
 def _set_apart():
     st.subheader("✨ Set Apart — only on this Desk")
-    st.caption(esc("Eleven things built Alexander's way. Pick one — "
+    st.caption(esc("Twelve things built Alexander's way. Pick one — "
                    "only that tool loads, so the Desk stays fast."))
     _pt_css()
     _tool = st.segmented_control("Set Apart tool", _SA_TOOLS,
@@ -17011,6 +17210,8 @@ def _set_apart():
         _elevate_journal()
     elif _tool == _SA_TOOLS[10]:
         _elevate_alerts()
+    elif _tool == _SA_TOOLS[11]:
+        _tasty_probability()
     st.caption(esc("Education only — not financial advice. "
                    "One line, one direction, and patience."))
 
