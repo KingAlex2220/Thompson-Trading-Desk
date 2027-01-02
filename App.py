@@ -17402,10 +17402,12 @@ _prefetch_parallel([
         (_v3_load_gainers_losers, ()),
 ])
 # v3.0 port (2026-12-07): the two ticker banners top the desk.
-_render_watch_videos() if not _BEGINNER else None
+if not _BEGINNER:
+    _render_watch_videos()
 _scroll_anchor("positions_movers")
-_v3_render_banner() if not _BEGINNER else None
-_tl_render_economic_calendar(SYM) if not _BEGINNER else None
+if not _BEGINNER:
+    _v3_render_banner()
+    _tl_render_economic_calendar(SYM)
 st.caption(f"The Thompson Trading Desk trading board · symbol: {SYM} ({SYM_KIND.lower()}) · members only · refreshed {now.strftime('%a %b %-d, %I:%M %p ET')} · market data delayed")
 _scroll_anchor("desk_top")
 _restore_scroll_if_pending()
@@ -18236,7 +18238,8 @@ tick(); setInterval(tick, 1000);
     # Market Phase sits WITH the liquidity pick (the owner,
     # 2026-12-10): primary signal + phase read together just below
     # the board, above the secondary Long Game card.
-    _phase_card() if not _BEGINNER else None
+    if not _BEGINNER:
+        _phase_card()
     if not _BEGINNER: _smax_lazy("📊 Load trending sectors", "smax_sectors_on", render_trending_sectors)
     try:
         _manip = None if _BEGINNER else detect_manipulation(bars, spot)
